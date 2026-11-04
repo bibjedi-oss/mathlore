@@ -176,7 +176,11 @@ app.post("/api/auth/parent-login", async (req, res) => {
       .select("id, email, name, password_hash")
       .eq("email", email.toLowerCase().trim())
       .single();
-    if (error || !data) return res.status(401).json({ error: "Неверный email или пароль" });
+    if (error && error.code !== "PGRST116") {
+      console.error("Supabase error on parent-login:", error);
+      return res.status(500).json({ error: "Сервис временно недоступен, попробуйте позже" });
+    }
+    if (!data) return res.status(401).json({ error: "Неверный email или пароль" });
     const valid = await bcrypt.compare(password, data.password_hash);
     if (!valid) return res.status(401).json({ error: "Неверный email или пароль" });
     const token = jwt.sign({ role: "parent", id: data.id, email: data.email, name: data.name }, JWT_SECRET, { expiresIn: "30d" });
@@ -193,11 +197,15 @@ app.post("/api/auth/child-login", async (req, res) => {
   const { childName, password } = req.body;
   if (!childName || !password) return res.status(400).json({ error: "Все поля обязательны" });
   try {
-    const { data: child } = await supabase
+    const { data: child, error } = await supabase
       .from("children")
       .select("id, name, grade, current_grade, current_quarter, password_hash, parent_id")
       .ilike("name", childName.trim())
       .single();
+    if (error && error.code !== "PGRST116") {
+      console.error("Supabase error on child-login:", error);
+      return res.status(500).json({ error: "Сервис временно недоступен, попробуйте позже" });
+    }
     if (!child) return res.status(401).json({ error: "Имя не найдено" });
 
     const valid = await bcrypt.compare(password, child.password_hash);
@@ -1043,7 +1051,11 @@ app.post("/api/auth/tutor-login", async (req, res) => {
       .select("id, email, name, password_hash, token_balance")
       .eq("email", email.toLowerCase().trim())
       .single();
-    if (error || !data) return res.status(401).json({ error: "Неверный email или пароль" });
+    if (error && error.code !== "PGRST116") {
+      console.error("Supabase error on tutor-login:", error);
+      return res.status(500).json({ error: "Сервис временно недоступен, попробуйте позже" });
+    }
+    if (!data) return res.status(401).json({ error: "Неверный email или пароль" });
     const valid = await bcrypt.compare(password, data.password_hash);
     if (!valid) return res.status(401).json({ error: "Неверный email или пароль" });
     const token = jwt.sign({ role: "tutor", id: data.id, email: data.email, name: data.name }, JWT_SECRET, { expiresIn: "30d" });
