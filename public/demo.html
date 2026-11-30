@@ -279,7 +279,7 @@
     }
   </style>
 <!-- Yandex.Metrika counter -->
-<script type="text/javascript">(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};m[i].l=1*new Date();for(var j=0;j<document.scripts.length;j++){if(document.scripts[j].src===r){return;}}k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)})(window,document,'script','https://mc.yandex.ru/metrika/tag.js?id=109269582','ym');ym(109269582,'init',{webvisor:true,clickmap:true,trackLinks:true,accurateTrackBounce:true});</script>
+<script type="text/javascript">(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};m[i].l=1*new Date();for(var j=0;j<document.scripts.length;j++){if(document.scripts[j].src===r){return;}}k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)})(window,document,'script','https://mc.yandex.ru/metrika/tag.js?id=109269582','ym');ym(109269582,'init',{webvisor:false,clickmap:true,trackLinks:true,accurateTrackBounce:true});</script>
 <noscript><div><img src="https://mc.yandex.ru/watch/109269582" style="position:absolute;left:-9999px;" alt="" /></div></noscript>
 <!-- /Yandex.Metrika counter -->
 </head>
@@ -313,6 +313,7 @@
 
   </div>
 
+  <script src="/privacy-filter.js?v=1"></script>
   <script>
     const chat          = document.getElementById("chat");
     const input         = document.getElementById("input");
@@ -391,13 +392,15 @@
       setControls(false);
       isWaiting = true;
       if (userText) {
+        try { await privacyFilter.check({text:userText}); }
+        catch(error) { addMessage("bot",error.message); isWaiting=false; setControls(true); return; }
         messages.push({ role: "user", content: userText });
         addMessage("user", userText);
         input.value = "";
       }
       showTyping();
       try {
-        const res = await fetch("/api/demo", {
+        const res = await privacyFilter.post("/api/demo", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ messages })

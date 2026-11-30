@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { installPrivacyFilter } from "./privacy/render.mjs";
 import express from "express";
 import Anthropic from "@anthropic-ai/sdk";
 import { createClient } from "@supabase/supabase-js";
@@ -12,6 +13,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const app = express();
 app.use(express.json({ limit: "10mb" }));
+installPrivacyFilter(app);
 app.use(express.static("public"));
 
 // Прямое подключение к Anthropic недоступно — модели Claude идут через
@@ -499,22 +501,12 @@ const OGE_CATEGORIES = {
 };
 
 app.post("/api/child/oge-diagnostic", requireAuth("child"), async (req, res) => {
-  const { images } = req.body;
-  if (!Array.isArray(images) || !images.length) return res.status(400).json({ error: "Нет фотографий" });
-  const imgs = images.slice(0, 6);
   const categoryNames = Object.keys(OGE_CATEGORIES);
   const content = [
-    ...imgs.map(img => ({
-      type: "image",
-      source: {
-        type: "base64",
-        media_type: img.startsWith("data:image/png") ? "image/png" : "image/jpeg",
-        data: img.replace(/^data:image\/[a-z]+;base64,/, "")
-      }
-    })),
+    ...req.body.pages.map(text => ({type:"text", text})),
     {
       type: "text",
-      text: `На фотографиях — выполненная контрольная работа по математике (уровень ОГЭ, 7–9 класс). Определи, в каких из следующих тем ученик допустил ошибки или не справился с заданиями:\n${categoryNames.map((c, i) => `${i + 1}. ${c}`).join("\n")}\n\nВерни строго JSON: {"weak": ["название темы 1", "название темы 2"]}. Если ошибок нет — {"weak": []}. Только JSON, без пояснений.`
+      text: `В распознанном тексте — выполненная контрольная работа по математике (уровень ОГЭ, 7–9 класс). Определи, в каких из следующих тем ученик допустил ошибки или не справился с заданиями:\n${categoryNames.map((c, i) => `${i + 1}. ${c}`).join("\n")}\n\nВерни строго JSON: {"weak": ["название темы 1", "название темы 2"]}. Если ошибок нет — {"weak": []}. Только JSON, без пояснений.`
     }
   ];
   try {

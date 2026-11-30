@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+folder=b1gjv6lmpe50b4vo1j4d
+account=archi-filter
+name=mathlore-privacy-filter
+base=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+sa=$(yc iam service-account get --folder-id "$folder" --name "$account" --format json | jq -er .id)
+ids=$(yc serverless function list --folder-id "$folder" --format json)
+id=$(jq -r --arg n "$name" '.[] | select(.name==$n) | .id' <<< "$ids")
+if [[ -z "$id" ]]; then
+  id=$(yc serverless function create --folder-id "$folder" --name "$name" --format json | jq -er .id)
+fi
+keydir="${XDG_CONFIG_HOME:-$HOME/.config}/mathlore-filter"
+mkdir -p "$keydir"
+key="$keydir/$id.pem"
+if [[ ! -s "$key" ]]; then openssl genpkey -algorithm ED25519 -out "$key"; fi
+private=$(openssl pkcs8 -topk8 -nocrypt -in "$key" -outform DER | base64 -w0)
+public=$(openssl pkey -in "$key" -pubout -outform DER | base64 -w0)
+(cd "$base" && zip -q "$tmp/function.zip" entry.js index.mjs filter.mjs)
+yc serverless function version create --function-id "$id" --runtime nodejs22 --entrypoint entry.handler \
+  --memory 256m --execution-timeout 60s --service-account-id "$sa" --source-path "$tmp/function.zip" \
+  --environment "ARCHI_FILTER_FOLDER_ID=$folder" --environment "FILTER_SIGNING_KEY=$private" \
+  --environment 'FILTER_ORIGINS=https://mathlore.onrender.com;https://archimath.ru;https://www.archimath.ru;https://mathlore.ru;https://www.mathlore.ru' \
+  --format json > /dev/null
+yc serverless function allow-unauthenticated-invoke "$id" >/dev/null
+printf 'FILTER_URL=https://functions.yandexcloud.net/%s\nFILTER_VERIFY_KEY=%s\n' "$id" "$public"

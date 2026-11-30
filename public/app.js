@@ -153,7 +153,7 @@ async function getProgress() {
 async function markCompleted(id) {
   if (currentUser?.role === "child") {
     try {
-      const res = await fetch("/api/sessions", {
+      const res = await privacyFilter.post("/api/sessions", {
         method: "POST",
         headers: apiHeaders(),
         body: JSON.stringify({ topicId: id, topicLabel: topic, messages: stripImages(messages), phase: "done" })
@@ -184,7 +184,7 @@ async function saveSession(phase) {
     return;
   }
   try {
-    const res = await fetch("/api/sessions", {
+    const res = await privacyFilter.post("/api/sessions", {
       method: "POST",
       headers: apiHeaders(),
       body: JSON.stringify({ topicId: currentTopicId, topicLabel: topic, messages: stripImages([..._theoryMessages, ...messages]), phase })
@@ -421,7 +421,7 @@ async function sendDemoMessage() {
   showTyping();
   setControls(false);
   try {
-    const res = await fetch("/api/demo", {
+    const res = await privacyFilter.post("/api/demo", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ messages: demoMessages })
     });
@@ -1094,7 +1094,7 @@ async function renderOgeSetup() {
     try {
       const base64Images = await Promise.all(uploadedFiles.map(f => fileToBase64(f)));
       const mediaTypes = uploadedFiles.map(f => f.type || "image/jpeg");
-      const res = await fetch("/api/child/oge-diagnostic", {
+      const res = await privacyFilter.post("/api/child/oge-diagnostic", {
         method: "POST",
         headers: apiHeaders(),
         body: JSON.stringify({ images: base64Images.map((d, i) => ({ data: d, mediaType: mediaTypes[i] })) })
@@ -1748,14 +1748,16 @@ photoBtn.addEventListener("click", () => photoInput.click());
 photoInput.addEventListener("change", async () => {
   const file = photoInput.files[0]; photoInput.value = "";
   if (!file || isWaiting) return;
-  const base64 = await fileToBase64(file);
-  const mediaType = file.type || "image/jpeg";
-  messages.push({ role: "user", content: [
-    { type: "image", source: { type: "base64", media_type: mediaType, data: base64 } },
-    { type: "text", text: "Я написал ответ на бумаге. Прочитай что там написано и продолжай разговор как обычно." }
-  ]});
-  addMessage("user", "📷 Отправил фото");
-  await sendToAPI();
+  const history = isDemoMode ? demoMessages : messages;
+  setControls(false); isWaiting = true;
+  try {
+    const result = await privacyFilter.check({image:{mimeType:file.type, data:await fileToBase64(file)}});
+    if ((isDemoMode ? demoMessages : messages) !== history || chatScreen.classList.contains("hidden")) return;
+    history.push({role:"user", content:result.content});
+    addMessage("user","📷 Отправил фото");
+    if (isDemoMode) await sendDemoMessage(); else await sendToAPI();
+  } catch(error) { addMessage("bot",error.message); }
+  finally { if ((isDemoMode ? demoMessages : messages) === history && isWaiting) { isWaiting=false; setControls(true); } }
 });
 
 // ── Chat ──────────────────────────────────────────────────────────────────────
@@ -1768,7 +1770,7 @@ async function sendToAPI() {
   setControls(false); isWaiting = true; showTyping();
   try {
     const isExercisePhase = currentPhase === "easy" || currentPhase === "medium" || currentPhase === "hard";
-    const res = await fetch("/api/chat", {
+    const res = await privacyFilter.post("/api/chat", {
       method: "POST", headers: apiHeaders(),
       body: JSON.stringify({
         messages, topic, phase: currentPhase, noTextbook: isSpecialCourseTopic(currentTopicId),
@@ -2037,19 +2039,22 @@ function hideTyping() { document.getElementById("typing")?.remove(); }
 
 async function sendMessage(userText) {
   if (isWaiting) return;
-  messages.push({ role: "user", content: userText });
-  addMessage("user", userText);
-  input.value = ""; input.style.height = "auto";
-  await sendToAPI();
+  const history = isDemoMode ? demoMessages : messages;
+  isWaiting = true; setControls(false);
+  try {
+    await privacyFilter.check({text:userText});
+    if (history !== (isDemoMode ? demoMessages : messages) || chatScreen.classList.contains("hidden")) return;
+    history.push({role:"user", content:userText});
+    addMessage("user",userText);
+    input.value = ""; input.style.height = "auto";
+    if (isDemoMode) await sendDemoMessage(); else await sendToAPI();
+  } catch (error) { addMessage("bot",error.message); setControls(true); }
+  finally { isWaiting=false; }
 }
 
 sendBtn.addEventListener("click", () => {
   const t = input.value.trim(); if (!t) return;
-  if (isDemoMode) {
-    addMessage("user", t); input.value = ""; input.style.height = "auto";
-    demoMessages.push({ role: "user", content: t });
-    sendDemoMessage();
-  } else { sendMessage(t); }
+  sendMessage(t);
 });
 input.addEventListener("input", () => {
   input.style.height = "auto";
@@ -2061,9 +2066,5 @@ input.addEventListener("keydown", e => {
   if (isMobile) return;
   e.preventDefault();
   const t = input.value.trim(); if (!t) return;
-  if (isDemoMode) {
-    addMessage("user", t); input.value = ""; input.style.height = "auto";
-    demoMessages.push({ role: "user", content: t });
-    sendDemoMessage();
-  } else { sendMessage(t); }
+  sendMessage(t);
 });
