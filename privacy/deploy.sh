@@ -19,7 +19,7 @@ key="$keydir/$id.pem"
 if [[ ! -s "$key" ]]; then openssl genpkey -algorithm ED25519 -out "$key"; fi
 private=$(openssl pkcs8 -topk8 -nocrypt -in "$key" -outform DER | base64 -w0)
 public=$(openssl pkey -in "$key" -pubout -outform DER | base64 -w0)
-(cd "$base" && zip -q "$tmp/function.zip" entry.js index.mjs filter.mjs)
+git -C "$base/.." archive --format=zip --output="$tmp/function.zip" HEAD:privacy entry.js index.mjs filter.mjs
 yc serverless function version create --function-id "$id" --runtime nodejs22 --entrypoint entry.handler \
   --memory 256m --execution-timeout 60s --service-account-id "$sa" --source-path "$tmp/function.zip" \
   --environment "ARCHI_FILTER_FOLDER_ID=$folder" --environment "FILTER_SIGNING_KEY=$private" \
