@@ -8,6 +8,8 @@ test('only the checked text passes from a browser request to chat and session st
   const origin = 'https://mathlore.onrender.com';
   const pair = generateKeyPairSync('ed25519');
   Object.assign(process.env,{
+    FILTER_TICKET_SIGN_KEY:pair.privateKey.export({type:'pkcs8',format:'der'}).toString('base64'),
+    FILTER_TICKET_VERIFY_KEY:pair.publicKey.export({type:'spki',format:'der'}).toString('base64'),
     FILTER_SIGNING_KEY:pair.privateKey.export({type:'pkcs8',format:'der'}).toString('base64'),
     FILTER_VERIFY_KEY:pair.publicKey.export({type:'spki',format:'der'}).toString('base64'),
     FILTER_URL:'https://functions.yandexcloud.net/test',FILTER_ORIGINS:origin,
@@ -26,10 +28,6 @@ test('only the checked text passes from a browser request to chat and session st
   try {
     globalThis.fetch=async(url,options)=>{
       const data=JSON.parse(options.body);
-      if (url.endsWith('/api/privacy-verify')) {
-        assert.deepEqual(Object.keys(data).sort(),['digest','expires','ticket']);
-        return new Response(null,{status:call('/api/privacy-verify',data).statusCode});
-      }
       assert.equal(options.headers.Authorization,'Bearer test-token');
       if (mode==='down') return new Response(null,{status:429});
       if (url.includes('/ocr/')) return Response.json({result:{textAnnotation:{fullText:'2x=4'}}});

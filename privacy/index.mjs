@@ -1,4 +1,4 @@
-import { createHash, createPrivateKey, sign as signBytes } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, sign as signBytes, verify } from 'node:crypto';
 import { screenMessage } from './filter.mjs';
 
 
@@ -22,13 +22,13 @@ export async function handler(event, context) {
   } catch { return reply(400, {}); }
   if (!input || typeof input.payload !== 'string' || !Number.isSafeInteger(input.expires)) return reply(400, {});
   const digest = createHash('sha256').update(input.payload).digest('hex');
-  if (input.expires < Date.now() || typeof input.ticket !== 'string') return reply(403, {});
+  const now = Date.now();
+  if (input.expires < now || input.expires > now + 60_000 || typeof input.ticket !== 'string' ||
+      !/^[\w-]{86}$/.test(input.ticket)) return reply(403, {});
   try {
-    const authorized = await fetch('https://mathlore.onrender.com/api/privacy-verify', {
-      method: 'POST', headers: {'Content-Type':'application/json'}, redirect:'error',
-      body: JSON.stringify({digest, ticket:input.ticket, expires:input.expires}), signal:AbortSignal.timeout(10000)
-    });
-    if (authorized.status !== 204) return reply(403, {});
+    const key = createPublicKey({key:Buffer.from(env.FILTER_TICKET_VERIFY_KEY || '', 'base64'),format:'der',type:'spki'});
+    if (!verify(null, Buffer.from(input.expires + ':' + digest), key, Buffer.from(input.ticket,'base64url')))
+      return reply(403, {});
   } catch { return reply(503, {}); }
   let message;
   try {

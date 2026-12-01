@@ -1,14 +1,16 @@
-import { createPublicKey, verify } from 'node:crypto';
-import { matches, sign } from './sign.mjs';
+import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
+
 
 export function installPrivacyFilter(app) {
-  const secret = process.env.JWT_SECRET;
+  const ticketKey = process.env.FILTER_TICKET_SIGN_KEY
+    ? createPrivateKey({key: Buffer.from(process.env.FILTER_TICKET_SIGN_KEY, 'base64'), format:'der', type:'pkcs8'})
+    : null;
   let publicKey;
   if (process.env.FILTER_VERIFY_KEY) publicKey = createPublicKey({
     key:Buffer.from(process.env.FILTER_VERIFY_KEY,'base64'),format:'der',type:'spki'
   });
   const endpoint = process.env.FILTER_URL || '';
-  const ready = publicKey && secret && /^https:\/\/functions\.yandexcloud\.net\/[a-z0-9-]+$/.test(endpoint);
+  const ready = publicKey && ticketKey && /^https:\/\/functions\.yandexcloud\.net\/[a-z0-9-]+$/.test(endpoint);
   const clients = new Map();
   const minute = 60_000;
   setInterval(() => {
@@ -27,15 +29,7 @@ export function installPrivacyFilter(app) {
     }
     if (++entry.count > 240) return res.sendStatus(429);
     const expires = Date.now() + minute;
-    res.json({ endpoint, expires, ticket: sign(secret, 'ticket', expires + ':' + digest) });
-  });
-
-  app.post('/api/privacy-verify', (req,res) => {
-    const {digest,expires,ticket} = req.body || {};
-    const valid = ready && typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest) &&
-      Number.isSafeInteger(expires) && Date.now() <= expires && expires <= Date.now() + minute &&
-      matches(ticket,sign(secret,'ticket', expires + ':' + digest));
-    res.sendStatus(valid ? 204 : 403);
+    res.json({ endpoint, expires, ticket: sign(null, Buffer.from(expires + ':' + digest), ticketKey).toString('base64url') });
   });
 
   for (const path of ['/api/chat','/api/demo','/api/sessions','/api/child/oge-diagnostic']) {

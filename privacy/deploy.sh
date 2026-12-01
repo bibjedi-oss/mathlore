@@ -3,6 +3,8 @@ set -euo pipefail
 umask 077
 folder=b1gjv6lmpe50b4vo1j4d
 account=archi-filter
+ticket_public=${FILTER_TICKET_VERIFY_KEY:?Set FILTER_TICKET_VERIFY_KEY before deployment}
+[[ "$ticket_public" =~ ^[A-Za-z0-9+/]{59}=$ ]] || exit 1
 name=mathlore-privacy-filter
 base=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
@@ -22,6 +24,7 @@ public=$(openssl pkey -in "$key" -pubout -outform DER | base64 -w0)
 git -C "$base/.." archive --format=zip --output="$tmp/function.zip" HEAD:privacy entry.js index.mjs filter.mjs
 yc serverless function version create --function-id "$id" --runtime nodejs22 --entrypoint entry.handler \
   --memory 256m --execution-timeout 60s --service-account-id "$sa" --source-path "$tmp/function.zip" \
+  --environment "FILTER_TICKET_VERIFY_KEY=$ticket_public" \
   --environment "ARCHI_FILTER_FOLDER_ID=$folder" --environment "FILTER_SIGNING_KEY=$private" \
   --environment 'FILTER_ORIGINS=https://mathlore.onrender.com;https://archimath.ru;https://www.archimath.ru;https://mathlore.ru;https://www.mathlore.ru' \
   --format json > /dev/null
