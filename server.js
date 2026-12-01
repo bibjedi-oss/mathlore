@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { installPrivacyFilter } from "./privacy/render.mjs";
 import express from "express";
 import Anthropic from "@anthropic-ai/sdk";
 import { createClient } from "@supabase/supabase-js";
@@ -12,6 +13,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const app = express();
 app.use(express.json({ limit: "10mb" }));
+installPrivacyFilter(app);
 app.use(express.static("public"));
 
 // Прямое подключение к Anthropic недоступно — модели Claude идут через
