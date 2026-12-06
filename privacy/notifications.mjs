@@ -1,4 +1,5 @@
 import { openIncidentContext, verifyIncident } from './incidents.mjs';
+import { createTelegramRecipientResolver } from './telegram-recipient.mjs';
 
 export const anonymousTelegramMessage = 'MathLore: фильтр заблокировал попытку отправить персональные данные. Подробности доступны в админском кабинете.';
 
@@ -61,10 +62,10 @@ export function createIncidentStore(db) {
 }
 
 export function createIncidentService({ store, publicKey = process.env.FILTER_VERIFY_KEY, contextSecret = process.env.JWT_SECRET, telegramToken = process.env.TELEGRAM_BOT_TOKEN, telegramChatId = process.env.TELEGRAM_CHAT_ID, send = sendTelegramNotice, now = Date.now }) {
-  const configured = /^\d+:[\w-]+$/.test(telegramToken || '') && /^-?\d+$/.test(telegramChatId || '');
+  const isConfigured = () => /^\d+:[\w-]+$/.test(telegramToken || '') && /^-?\d+$/.test(telegramChatId || '');
   let running = false;
   async function deliverPending() {
-    if (running || !configured) return;
+    if (running || !isConfigured()) return;
     running = true;
     try {
       for (const row of await store.due(new Date(now()).toISOString())) {
@@ -79,7 +80,8 @@ export function createIncidentService({ store, publicKey = process.env.FILTER_VE
     } finally { running = false; }
   }
   return {
-    configured, deliverPending,
+    get configured() { return isConfigured(); }, deliverPending,
+    setRecipient(chatId) { if (/^\d+$/.test(chatId || '')) telegramChatId = chatId; },
     async receive(receipt) {
       const event = verifyIncident(receipt, publicKey, now());
       if (!event) return { code: 400, error: 'invalid_privacy_event' };
@@ -98,7 +100,16 @@ export function createIncidentService({ store, publicKey = process.env.FILTER_VE
 export function installPrivacyNotifications(app, { db, requireAdmin }) {
   const store = createIncidentStore(db);
   const service = createIncidentService({ store });
-  const wake = () => { void service.deliverPending().catch(() => console.error('[PRIVACY-NOTIFY] delivery_unavailable')); };
+  const resolveRecipient = createTelegramRecipientResolver({ db });
+  const wake = () => {
+    void (async () => {
+      if (!service.configured) {
+        const chatId = await resolveRecipient();
+        if (chatId) service.setRecipient(chatId);
+      }
+      await service.deliverPending();
+    })().catch(() => console.error('[PRIVACY-NOTIFY] delivery_unavailable'));
+  };
   app.post('/api/privacy-events', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
