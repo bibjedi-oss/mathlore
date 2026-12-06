@@ -56,7 +56,9 @@ const privacyFilter = (() => {
           });
         } catch { /* Blocking the original material does not depend on notification delivery. */ }
       }
-      throw new Error('Уберите личные данные или обрежьте фото до условия задачи.');
+      throw new Error(blocked.status === 'review'
+        ? 'Не удалось уверенно проверить материал. Переформулируй сообщение или пришли более чёткое фото.'
+        : 'Уберите личные данные или обрежьте фото до условия задачи.');
     }
     if (!result.ok) throw new Error('Проверка временно недоступна. Попробуйте позже.');
 

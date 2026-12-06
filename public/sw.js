@@ -1,11 +1,11 @@
-const CACHE = "archimath-v8";
+const CACHE = "archimath-v9";
 const MEDIA = "https://mklrocckfuoymqvunsmr.supabase.co/storage/v1/object/public/mathlore-assets/";
 
 const STATIC = [
   "/app",
   "/style.css?v=6",
-  "/privacy-filter.js?v=2",
-  "/app.js?v=24",
+  "/privacy-filter.js?v=3",
+  "/app.js?v=25",
   "/curriculum.js?v=5",
   "/map.webp",
   "/bg-logic.jpg",

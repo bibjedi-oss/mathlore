@@ -1906,9 +1906,11 @@ async function sendToAPI() {
     } else {
       addMessage("bot", "Что-то пошло не так. Попробуй ещё раз.");
     }
-  } catch {
+  } catch (error) {
     hideTyping();
-    addMessage("bot", "Не могу связаться с сервером. Проверь соединение.");
+    addMessage("bot", error instanceof TypeError
+      ? "Не могу связаться с сервером. Проверь соединение."
+      : error?.message || "Не удалось отправить сообщение. Попробуй позже.");
   }
   setControls(true); isWaiting = false; input.focus();
 }
