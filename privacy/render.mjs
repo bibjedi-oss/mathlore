@@ -106,7 +106,8 @@ export function installPrivacyFilter(app) {
       if (diagnostic) {
         req.body = { pages: entries.map(message => message.content) };
       } else {
-        const hasVerifiedImage = entries.some(message => message.image === true);
+        const lastUserMessage = [...entries].reverse().find(message => message.role === 'user');
+        const hasVerifiedImage = lastUserMessage?.image === true;
         req.body = {
           ...req.body,
           messages: entries.map(({ role, content }) => ({ role, content }))
