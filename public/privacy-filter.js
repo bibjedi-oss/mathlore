@@ -1,0 +1,121 @@
+// The ticket request contains only a digest. Original text and photos go directly to Yandex Cloud.
+const privacyFilter = (() => {
+  const approved = new Map();
+
+  async function digest(value) {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+    return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function check(item) {
+    const payload = JSON.stringify(item.image
+      ? { text: item.text || '', image: { mimeType: item.image.mimeType, data: item.image.data } }
+      : { text: item.text });
+
+    const cacheKey = await digest(payload);
+    if (approved.has(cacheKey)) return approved.get(cacheKey);
+
+    const ticketResponse = await fetch('/api/privacy-ticket', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify({ digest: cacheKey })
+    });
+    if (!ticketResponse.ok) throw new Error('Проверка временно недоступна. Попробуйте позже.');
+
+    const { endpoint, expires, ticket } = await ticketResponse.json();
+    if (!/^https:\/\/functions\.yandexcloud\.net\/[a-z0-9-]+$/.test(endpoint)) {
+      throw new Error('Проверка недоступна.');
+    }
+
+    const result = await fetch(endpoint, {
+      method: 'POST',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      redirect: 'error',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payload, expires, ticket })
+    });
+
+    if (result.status === 422) {
+      throw new Error('Уберите личные данные или обрежьте фото до условия задачи.');
+    }
+    if (!result.ok) throw new Error('Проверка временно недоступна. Попробуйте позже.');
+
+    const { text, proof } = await result.json();
+    if (typeof text !== 'string' || typeof proof !== 'string') {
+      throw new Error('Проверка не завершена.');
+    }
+
+    const message = { content: text, proof };
+    if (approved.size >= 512) approved.delete(approved.keys().next().value);
+    approved.set(cacheKey, message);
+
+    // Keep a checked OCR transcript reusable when the same message is posted to chat.
+    if (item.image) {
+      const textKey = await digest(JSON.stringify({ text }));
+      if (approved.size >= 512) approved.delete(approved.keys().next().value);
+      approved.set(textKey, message);
+    }
+    return message;
+  }
+
+  async function post(path, options) {
+    const data = JSON.parse(options.body);
+
+    if (data.images) {
+      if (!Array.isArray(data.images) || data.images.length > 6) {
+        throw new Error('Можно проверить не более шести фотографий за раз.');
+      }
+      data.pages = [];
+      for (const image of data.images) {
+        const checked = await check({
+          image: { data: image.data, mimeType: image.mediaType }
+        });
+        data.pages.push(checked);
+      }
+      delete data.images;
+    } else {
+      if (!Array.isArray(data.messages) || !data.messages.length || data.messages.length > 100) {
+        throw new Error('Не удалось проверить историю занятия.');
+      }
+      const messages = [];
+      for (const message of data.messages) {
+        let checked;
+        if (Array.isArray(message.content)) {
+          const parts = [];
+          for (const block of message.content) {
+            if (block?.type === 'text' && typeof block.text === 'string') {
+              parts.push(block.text);
+            } else if (block?.type === 'image' && block.source?.type === 'base64') {
+              const result = await check({
+                text: '',
+                image: { mimeType: block.source.media_type, data: block.source.data }
+              });
+              parts.push(result.content);
+            } else {
+              throw new Error('Не удалось проверить вложение из истории занятия.');
+            }
+          }
+          checked = await check({ text: parts.join('\n') });
+        } else {
+          if (typeof message.content !== 'string') {
+            throw new Error('Не удалось проверить историю занятия.');
+          }
+          checked = await check({ text: message.content });
+        }
+        messages.push({
+          role: message.role,
+          ...checked,
+          ...(message.image === true ? { image: true } : {})
+        });
+      }
+      data.messages = messages;
+    }
+
+    return fetch(path, { ...options, body: JSON.stringify(data) });
+  }
+
+  return { check, post };
+})();

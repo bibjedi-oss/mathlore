@@ -1,35 +1,120 @@
 import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 
-
 export function installPrivacyFilter(app) {
-  const ticketKey = process.env.FILTER_TICKET_SIGN_KEY
-    ? createPrivateKey({key: Buffer.from(process.env.FILTER_TICKET_SIGN_KEY, 'base64'), format:'der', type:'pkcs8'})
-    : null;
-  let publicKey;
-  if (process.env.FILTER_VERIFY_KEY) publicKey = createPublicKey({
-    key:Buffer.from(process.env.FILTER_VERIFY_KEY,'base64'),format:'der',type:'spki'
-  });
+  let ticketKey = null;
+  let publicKey = null;
+  try {
+    if (process.env.FILTER_TICKET_SIGN_KEY) {
+      ticketKey = createPrivateKey({
+        key: Buffer.from(process.env.FILTER_TICKET_SIGN_KEY, 'base64'),
+        format: 'der',
+        type: 'pkcs8'
+      });
+    }
+    if (process.env.FILTER_VERIFY_KEY) {
+      publicKey = createPublicKey({
+        key: Buffer.from(process.env.FILTER_VERIFY_KEY, 'base64'),
+        format: 'der',
+        type: 'spki'
+      });
+    }
+  } catch (error) {
+    console.error('[PRIVACY] Invalid signing/verification key configuration:', error.message);
+  }
+
   const endpoint = process.env.FILTER_URL || '';
-  const ready = publicKey && ticketKey && /^https:\/\/functions\.yandexcloud\.net\/[a-z0-9-]+$/.test(endpoint);
+  const ready = !!(publicKey && ticketKey &&
+    /^https:\/\/functions\.yandexcloud\.net\/[a-z0-9-]+$/.test(endpoint));
+
   const clients = new Map();
   const minute = 60_000;
+  const maxPerMinute = 240;
   setInterval(() => {
-    for (const [ip, entry] of clients) if (entry.until <= Date.now()) clients.delete(ip);
+    for (const [ip, entry] of clients) {
+      if (entry.until <= Date.now()) clients.delete(ip);
+    }
   }, minute).unref();
 
   app.post('/api/privacy-ticket', (req, res) => {
     res.set('Cache-Control', 'no-store');
-    if (!ready) return res.sendStatus(503);
+    if (!ready) return res.status(503).json({ error: 'privacy_filter_unavailable' });
+
     const { digest } = req.body || {};
-    if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) return res.sendStatus(400);
-    const ip = req.ip;
+    if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) {
+      return res.status(400).json({ error: 'invalid_digest' });
+    }
+
+    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
     let entry = clients.get(ip);
     if (!entry || entry.until <= Date.now()) {
-      entry = { count: 0, until: Date.now() + minute }; clients.set(ip, entry);
+      entry = { count: 0, until: Date.now() + minute };
+      clients.set(ip, entry);
     }
-    if (++entry.count > 240) return res.sendStatus(429);
+    if (++entry.count > maxPerMinute) {
+      return res.status(429).json({ error: 'privacy_filter_rate_limited' });
+    }
+
     const expires = Date.now() + minute;
-    res.json({ endpoint, expires, ticket: sign(null, Buffer.from(expires + ':' + digest), ticketKey).toString('base64url') });
+    const ticket = sign(
+      null,
+      Buffer.from(expires + ':' + digest),
+      ticketKey
+    ).toString('base64url');
+
+    res.json({ endpoint, expires, ticket });
   });
 
+  for (const path of ['/api/chat', '/api/demo', '/api/sessions', '/api/child/oge-diagnostic']) {
+    app.post(path, (req, res, next) => {
+      if (!ready) return res.status(503).json({ error: 'privacy_filter_unavailable' });
+
+      const diagnostic = path === '/api/child/oge-diagnostic';
+      const entries = diagnostic ? req.body?.pages : req.body?.messages;
+      const maxEntries = diagnostic ? 6 : 100;
+
+      if (!Array.isArray(entries) || entries.length === 0 || entries.length > maxEntries) {
+        return res.status(422).json({ error: 'privacy_check_required' });
+      }
+      if (diagnostic && req.body?.images !== undefined) {
+        return res.status(422).json({ error: 'raw_images_not_accepted' });
+      }
+
+      for (const message of entries) {
+        if (typeof message?.content !== 'string' ||
+            message.content.length > 8000 ||
+            (!diagnostic && !['user', 'assistant'].includes(message.role)) ||
+            (message.image !== undefined && typeof message.image !== 'boolean') ||
+            typeof message.proof !== 'string' ||
+            !/^[\w-]{86}$/.test(message.proof)) {
+          return res.status(422).json({ error: 'privacy_check_required' });
+        }
+
+        let valid = false;
+        try {
+          valid = verify(
+            null,
+            Buffer.from(message.content),
+            publicKey,
+            Buffer.from(message.proof, 'base64url')
+          );
+        } catch {
+          valid = false;
+        }
+        if (!valid) return res.status(422).json({ error: 'privacy_check_required' });
+      }
+
+      if (diagnostic) {
+        req.body = { pages: entries.map(message => message.content) };
+      } else {
+        const lastUserMessage = [...entries].reverse().find(message => message.role === 'user');
+        const hasVerifiedImage = lastUserMessage?.image === true;
+        req.body = {
+          ...req.body,
+          messages: entries.map(({ role, content }) => ({ role, content }))
+        };
+        if (path === '/api/chat') req.body.hasVerifiedImage = hasVerifiedImage;
+      }
+      next();
+    });
+  }
 }
