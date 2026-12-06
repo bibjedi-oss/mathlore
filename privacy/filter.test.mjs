@@ -39,7 +39,7 @@ test('only the checked text passes from a browser request to chat and session st
       const ticket=call('/api/privacy-ticket',{digest}).value;
       return handler({httpMethod:'POST',headers:{origin},body:JSON.stringify({...ticket,payload:tamper?'{}':payload})},{token:{access_token:'test-token'}});
     }
-    const photo = {image:{data:'eA==',mimeType:'image/png'}};
+    const photo = {text:'',image:{data:'eA==',mimeType:'image/png'}};
     const checked=JSON.parse((await screen(photo)).body);
     assert.equal(checked.text,'2x=4');
     const msg={role:'user',content:checked.text,proof:checked.proof};
