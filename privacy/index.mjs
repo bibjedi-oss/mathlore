@@ -33,10 +33,17 @@ export async function handler(event, context) {
   let message;
   try {
     const item = JSON.parse(input.payload);
+    if (!item || typeof item.text !== 'string' || item.text.length > 8000) return reply(400, {});
     message = { text: item.text };
     if (item.image) {
-      if (typeof item.image.data !== 'string') return reply(400, {});
-      message.image = { mimeType: item.image.mimeType, bytes: Buffer.from(item.image.data, 'base64') };
+      if (!['image/png', 'image/jpeg'].includes(item.image.mimeType) ||
+          typeof item.image.data !== 'string' ||
+          !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(item.image.data)) {
+        return reply(400, {});
+      }
+      const bytes = Buffer.from(item.image.data, 'base64');
+      if (!bytes.length || bytes.length > 4 * 1024 * 1024) return reply(413, {});
+      message.image = { mimeType: item.image.mimeType, bytes };
     }
   } catch { return reply(400, {}); }
   try {
