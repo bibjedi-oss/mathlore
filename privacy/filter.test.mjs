@@ -49,6 +49,8 @@ test('only the checked text passes from a browser request to chat and session st
       assert.equal(call(path,{messages:[{role:'user',content:'unverified'}]}).statusCode,422);
     }
     assert.deepEqual(call('/api/child/oge-diagnostic',{pages:[msg]}).forwarded,{pages:['2x=4']});
+    assert.equal(call('/api/chat',{messages:[{...msg,image:true}]}).forwarded.hasVerifiedImage,true);
+    assert.equal(call('/api/chat',{messages:[{...msg,image:true},msg]}).forwarded.hasVerifiedImage,false);
     assert.equal((await screen({text:'hi'},true)).statusCode,403);
     assert.equal((await screen({text:'person@example.com'})).statusCode,422);
     mode='review';assert.equal((await screen({text:'hi'})).statusCode,422);
