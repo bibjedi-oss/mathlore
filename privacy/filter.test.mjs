@@ -28,6 +28,10 @@ test('only the checked text passes from a browser request to chat and session st
   try {
     globalThis.fetch=async(url,options)=>{
       const data=JSON.parse(options.body);
+      if (url === 'https://mathlore.onrender.com/api/privacy-events') {
+        assert.equal(JSON.stringify(data).includes('person@example.com'),false);
+        return Response.json({accepted:true},{status:202});
+      }
       assert.equal(options.headers.Authorization,'Bearer test-token');
       if (mode==='down') return new Response(null,{status:429});
       if (url.includes('/ocr/')) return Response.json({result:{textAnnotation:{fullText:'2x=4'}}});

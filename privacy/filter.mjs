@@ -29,12 +29,12 @@ export async function screenMessage({ text = '', image }, { apiKey, iamToken, fo
       content: image.bytes.toString('base64')
     });
     const transcript = result.result?.textAnnotation?.fullText;
-    if (typeof transcript !== 'string' || !transcript.trim()) return { status: 'review' };
+    if (typeof transcript !== 'string' || !transcript.trim()) return { status: 'review', reason: 'unreadable_image' };
     text = [text, transcript].filter(Boolean).join('\n');
   }
   if (!text.trim() || text.length > 8000) return { status: 'review' };
   if (/[\w.+-]+@[\w.-]+\.[a-zа-я]{2,}|(?:\+7|8)[ ()-]*(?:\d[ ()-]*){9}\d/iu.test(text))
-    return { status: 'blocked' };
+    return { status: 'blocked', reason: 'contact_details' };
   const result = await post(endpoints.classify, {
     modelUri: 'gpt://' + folderId + '/yandexgpt-lite/latest',
     completionOptions: { stream: false, temperature: 0, maxTokens: 12 },
@@ -52,7 +52,7 @@ export async function screenMessage({ text = '', image }, { apiKey, iamToken, fo
   const answer = result.result?.alternatives?.[0];
   if (answer?.status !== 'ALTERNATIVE_STATUS_FINAL') return { status: 'review' };
   const verdict = answer.message?.text?.trim();
-  if (verdict === 'BLOCK') return { status: 'blocked' };
+  if (verdict === 'BLOCK') return { status: 'blocked', reason: 'personal_data' };
   if (verdict === 'ALLOW') return { status: 'allowed', text };
   return { status: 'review' };
 }

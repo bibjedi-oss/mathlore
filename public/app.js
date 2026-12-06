@@ -131,6 +131,10 @@ function parseToken(token) {
 function apiHeaders() {
   return { "Content-Type": "application/json", ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) };
 }
+privacyFilter.configure({
+  getHeaders: apiHeaders,
+  getContext: () => ({ section: isDemoMode ? 'demo' : 'chat', topicId: currentTopicId || null })
+});
 
 // ── Progress (DB for children, localStorage fallback) ─────────────────────────
 function progressKey() {
@@ -1136,12 +1140,12 @@ async function renderOgeSetup() {
       const data = await res.json();
       ogeWeakTopics = data.weakTopicIds;
       renderOgePrepScreen();
-    } catch {
+    } catch (error) {
       if (analyzeBtn) {
         analyzeBtn.disabled = false;
         analyzeBtn.textContent = "Анализировать";
       }
-      if (hint) hint.textContent = "Ошибка. Попробуй ещё раз.";
+      if (hint) hint.textContent = error?.message || "Ошибка. Попробуй ещё раз.";
     }
   });
 }

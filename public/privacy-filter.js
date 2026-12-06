@@ -1,13 +1,20 @@
 // The ticket request contains only a digest. Original text and photos go directly to Yandex Cloud.
 const privacyFilter = (() => {
   const approved = new Map();
+  let ticketContext = () => ({ section: 'demo' });
+  let ticketHeaders = () => ({});
+
+  function configure({ getContext, getHeaders } = {}) {
+    if (typeof getContext === 'function') ticketContext = getContext;
+    if (typeof getHeaders === 'function') ticketHeaders = getHeaders;
+  }
 
   async function digest(value) {
     const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
     return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
   }
 
-  async function check(item) {
+  async function check(item, overrides = {}) {
     const payload = JSON.stringify(item.image
       ? { text: item.text || '', image: { mimeType: item.image.mimeType, data: item.image.data } }
       : { text: item.text });
@@ -17,13 +24,13 @@ const privacyFilter = (() => {
 
     const ticketResponse = await fetch('/api/privacy-ticket', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...ticketHeaders(), 'Content-Type': 'application/json' },
       cache: 'no-store',
-      body: JSON.stringify({ digest: cacheKey })
+      body: JSON.stringify({ ...ticketContext(), ...overrides, digest: cacheKey })
     });
     if (!ticketResponse.ok) throw new Error('Проверка временно недоступна. Попробуйте позже.');
 
-    const { endpoint, expires, ticket } = await ticketResponse.json();
+    const { endpoint, expires, ticket, context } = await ticketResponse.json();
     if (!/^https:\/\/functions\.yandexcloud\.net\/[a-z0-9-]+$/.test(endpoint)) {
       throw new Error('Проверка недоступна.');
     }
@@ -35,10 +42,20 @@ const privacyFilter = (() => {
       redirect: 'error',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ payload, expires, ticket })
+      body: JSON.stringify({ payload, expires, ticket, context })
     });
 
     if (result.status === 422) {
+      const blocked = await result.json().catch(() => ({}));
+      if (blocked.incident) {
+        // A signed receipt contains metadata only. It also recovers a failed server callback.
+        try {
+          await fetch('/api/privacy-events', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(blocked.incident), cache: 'no-store', keepalive: true
+          });
+        } catch { /* Blocking the original material does not depend on notification delivery. */ }
+      }
       throw new Error('Уберите личные данные или обрежьте фото до условия задачи.');
     }
     if (!result.ok) throw new Error('Проверка временно недоступна. Попробуйте позже.');
@@ -72,7 +89,7 @@ const privacyFilter = (() => {
       for (const image of data.images) {
         const checked = await check({
           image: { data: image.data, mimeType: image.mediaType }
-        });
+        }, { section: 'oge' });
         data.pages.push(checked);
       }
       delete data.images;
@@ -117,5 +134,5 @@ const privacyFilter = (() => {
     return fetch(path, { ...options, body: JSON.stringify(data) });
   }
 
-  return { check, post };
+  return { check, post, configure };
 })();

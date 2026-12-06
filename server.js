@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { installPrivacyFilter } from "./privacy/render.mjs";
+import { installPrivacyNotifications } from "./privacy/notifications.mjs";
 import express from "express";
 import Anthropic from "@anthropic-ai/sdk";
 import { createClient } from "@supabase/supabase-js";
@@ -14,7 +15,14 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = express();
 app.set("trust proxy", 1);
 app.use(express.json({ limit: "10mb" }));
-installPrivacyFilter(app);
+installPrivacyFilter(app, { identify: req => {
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith('Bearer ')) return null;
+  try {
+    const user = jwt.verify(auth.slice(7), JWT_SECRET);
+    return user.role === 'child' ? user.id : null;
+  } catch { return null; }
+} });
 app.use(express.static("public"));
 
 // Прямое подключение к Anthropic недоступно — модели Claude идут через
@@ -211,6 +219,7 @@ function requireAuth(role) {
 }
 
 // ── Parent auth ──────────────────────────────────────────────────────────────
+installPrivacyNotifications(app, { db: supabase, requireAdmin: requireAuth('admin') });
 
 app.post("/api/auth/parent-register", async (req, res) => {
   return res.status(403).json({ error: "Регистрация временно закрыта" });
