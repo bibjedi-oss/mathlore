@@ -12,6 +12,7 @@ import { fileURLToPath } from "url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const app = express();
+app.set("trust proxy", 1);
 app.use(express.json({ limit: "10mb" }));
 installPrivacyFilter(app);
 app.use(express.static("public"));
@@ -501,24 +502,14 @@ const OGE_CATEGORIES = {
 };
 
 app.post("/api/child/oge-diagnostic", requireAuth("child"), async (req, res) => {
-  const { images } = req.body;
-  if (!Array.isArray(images) || !images.length) return res.status(400).json({ error: "Нет фотографий" });
-  const imgs = images.slice(0, 6);
+  const { pages } = req.body;
+  if (!Array.isArray(pages) || !pages.length || pages.length > 6 ||
+      pages.some(page => typeof page !== "string" || !page.trim() || page.length > 8000)) {
+    return res.status(400).json({ error: "Нет проверенных страниц для анализа" });
+  }
   const categoryNames = Object.keys(OGE_CATEGORIES);
-  const content = [
-    ...imgs.map(img => ({
-      type: "image",
-      source: {
-        type: "base64",
-        media_type: img.startsWith("data:image/png") ? "image/png" : "image/jpeg",
-        data: img.replace(/^data:image\/[a-z]+;base64,/, "")
-      }
-    })),
-    {
-      type: "text",
-      text: `На фотографиях — выполненная контрольная работа по математике (уровень ОГЭ, 7–9 класс). Определи, в каких из следующих тем ученик допустил ошибки или не справился с заданиями:\n${categoryNames.map((c, i) => `${i + 1}. ${c}`).join("\n")}\n\nВерни строго JSON: {"weak": ["название темы 1", "название темы 2"]}. Если ошибок нет — {"weak": []}. Только JSON, без пояснений.`
-    }
-  ];
+  const pageText = pages.map((page, i) => `Страница ${i + 1}:\n${page}`).join("\n\n");
+  const content = `На страницах — распознанная запись контрольной работы по математике (уровень ОГЭ, 7–9 класс). Определи, в каких из следующих тем ученик допустил ошибки или не справился с заданиями. Учитывай только то, что действительно читается в тексте; если данных недостаточно, не делай предположений.\n\n${pageText}\n\nТемы:\n${categoryNames.map((c, i) => `${i + 1}. ${c}`).join("\n")}\n\nВерни строго JSON: {"weak": ["название темы 1", "название темы 2"]}. Если ошибок нет или данных недостаточно — {"weak": []}. Только JSON, без пояснений.`;
   try {
     const response = await chatCreate({ model: currentModel, max_tokens: 400, messages: [{ role: "user", content }] });
     const text = response.content.find(b => b.type === "text")?.text ?? "{}";
@@ -919,30 +910,12 @@ app.post("/api/chat", requireAuth("child"), async (req, res) => {
       return res.status(402).json({ error: "trial_ended", tokenBalance: 0 });
     }
 
-    // Если в последнем сообщении есть фото — сначала распознаём его через VISION_MODEL
-    // (фиксированная модель, не currentModel), и в модель диалога уходит уже готовый
-    // текст, а не сырая картинка
-    let imageDescription = null;
+    // Фотографии распознаются и проверяются напрямую в Yandex Cloud до попадания
+    // в Render. До модели доходят только подписанные и проверенные текстовые транскрипты.
+    const imageDescription = null;
     let totalTokens = 0;
-    let effectiveMessages = messages;
-    const lastUserMsg0 = [...messages].reverse().find(m => m.role === "user");
-    const imageBlock = Array.isArray(lastUserMsg0?.content) && lastUserMsg0.content.find(c => c.type === "image");
-    if (imageBlock) {
-      const descResponse = await chatCreateWithRetry({
-        model: VISION_MODEL,
-        max_tokens: 500,
-        messages: [{
-          role: "user",
-          content: [
-            imageBlock,
-            { type: "text", text: "Перепиши содержимое изображения лаконично, без потери смыслов. Если это математическая задача — перепиши полностью всё условие, все числа, формулы и вопрос. Если есть чертёж, схема или таблица — опиши их структуру и все данные. Не сокращай ничего важного." }
-          ]
-        }]
-      });
-      imageDescription = descResponse.content.find(b => b.type === "text")?.text ?? null;
-      totalTokens += descResponse.usage.input_tokens + descResponse.usage.output_tokens;
-      effectiveMessages = messages.map(m => m === lastUserMsg0 ? { role: "user", content: `[Фото задачи: ${imageDescription}]` } : m);
-    }
+    const effectiveMessages = messages;
+    const hasVerifiedImage = req.body.hasVerifiedImage === true;
 
     const response = await chatCreateWithRetry({
       model: currentModel,
@@ -961,7 +934,7 @@ app.post("/api/chat", requireAuth("child"), async (req, res) => {
     const testPassed = text.includes("[ТЕСТ_ПРОЙДЕН]");
     const levelPassed = text.includes("[УРОВЕНЬ_ПРОЙДЕН]");
     const taskDone = text.includes("[ЗАДАНИЕ_ВЫПОЛНЕНО]");
-    const notebookAccepted = text.includes("[КОНСПЕКТ_ПРИНЯТ]") && !!imageBlock;
+    const notebookAccepted = text.includes("[КОНСПЕКТ_ПРИНЯТ]") && hasVerifiedImage;
     const masteredConcepts = [];
     const conceptMatches = [...text.matchAll(/\[КОНЦЕПТ_ОСВОЕН:\s*([^\]]+)\]/g)];
     conceptMatches.forEach(m => masteredConcepts.push(m[1].trim()));
