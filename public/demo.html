@@ -313,6 +313,7 @@
 
   </div>
 
+  <script src="/privacy-filter.js?v=1"></script>
   <script>
     const chat          = document.getElementById("chat");
     const input         = document.getElementById("input");
@@ -391,17 +392,31 @@
       setControls(false);
       isWaiting = true;
       if (userText) {
+        try {
+          await privacyFilter.check({ text: userText });
+        } catch (error) {
+          addMessage("bot", error?.message || "Не удалось проверить сообщение. Попробуй позже.");
+          isWaiting = false;
+          setControls(true);
+          return;
+        }
         messages.push({ role: "user", content: userText });
         addMessage("user", userText);
         input.value = "";
       }
       showTyping();
       try {
-        const res = await fetch("/api/demo", {
+        const res = await privacyFilter.post("/api/demo", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ messages })
         });
+        if (!res.ok) {
+          const error = await res.json().catch(() => ({}));
+          throw new Error(error.error === "privacy_check_required"
+            ? "Проверка безопасности не пройдена. Отправь сообщение ещё раз."
+            : "Не удалось отправить сообщение. Попробуй позже.");
+        }
         const data = await res.json();
         hideTyping();
         if (data.reply) {
@@ -415,9 +430,9 @@
             return;
           }
         }
-      } catch {
+      } catch (error) {
         hideTyping();
-        addMessage("bot", "Не могу связаться с сервером. Попробуй позже.");
+        addMessage("bot", error?.message || "Не могу связаться с сервером. Попробуй позже.");
       }
       isWaiting = false;
       setControls(true);
