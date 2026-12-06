@@ -1,5 +1,6 @@
 import { createHash, createPrivateKey, createPublicKey, sign as signBytes, verify } from 'node:crypto';
 import { screenMessage } from './filter.mjs';
+import { makeIncident, forwardIncident } from './incidents.mjs';
 
 
 export async function handler(event, context) {
@@ -51,7 +52,11 @@ export async function handler(event, context) {
       folderId: env.ARCHI_FILTER_FOLDER_ID, 
       iamToken: context?.token?.access_token
     });
-    if (result.status !== 'allowed') return reply(422, {status: result.status});
+    if (result.status !== 'allowed') {
+      const incident = makeIncident(input, result, message.image ? 'image' : 'text', signingKey);
+      await forwardIncident(incident);
+      return reply(422, { status: result.status, incident });
+    }
     return reply(200, {text: result.text, proof: signBytes(null, Buffer.from(result.text), createPrivateKey({key:Buffer.from(signingKey,'base64'),format:'der',type:'pkcs8'})).toString('base64url')});
   } catch { return reply(503, {status:'unavailable'}); }
 }

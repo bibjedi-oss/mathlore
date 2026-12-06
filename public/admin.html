@@ -107,6 +107,21 @@
 
       <div class="stats" id="statsBar"></div>
 
+      <h2>Срабатывания фильтра личных данных</h2>
+      <p id="privacyNotice" style="font-size:13px;color:#666;margin-bottom:12px">Исходные сообщения и фотографии здесь не сохраняются.</p>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+        <label>Показать: <select id="privacyStatus"><option value="">Все события</option><option value="blocked">Возможные личные данные</option><option value="review">Неоднозначный результат</option></select></label>
+        <button class="logout-btn" id="privacyRefresh">Обновить</button>
+      </div>
+      <div class="table-wrap" style="overflow-x:auto">
+        <table class="data-table"><thead><tr><th>Время (МСК)</th><th>Ученик</th><th>Событие</th><th>Уведомление и подробности</th></tr></thead><tbody id="privacyEventsBody"><tr><td colspan="4" class="loading">Загружаю...</td></tr></tbody></table>
+      </div>
+      <div style="display:flex;gap:12px;align-items:center;margin-bottom:24px">
+        <button class="logout-btn" id="privacyPrev" disabled>Назад</button>
+        <span id="privacyPage" style="font-size:13px;color:#666"></span>
+        <button class="logout-btn" id="privacyNext" disabled>Далее</button>
+      </div>
+
       <h2>Зарегистрированные родители</h2>
       <div class="table-wrap">
         <table class="data-table">
@@ -438,6 +453,7 @@
       loadUsers();
       loadTutors();
       loadLeads();
+      window.loadPrivacyEvents?.();
     }
 
     if (adminToken) showDash();
@@ -470,5 +486,6 @@
       if (e.key === "Enter") document.getElementById("loginBtn").click();
     });
   </script>
+  <script src="/privacy-admin.js?v=1"></script>
 </body>
 </html>

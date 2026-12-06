@@ -1,6 +1,7 @@
 import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
+import { incidentId, sealIncidentContext } from './incidents.mjs';
 
-export function installPrivacyFilter(app) {
+export function installPrivacyFilter(app, { identify = () => null } = {}) {
   let ticketKey = null;
   let publicKey = null;
   try {
@@ -61,7 +62,16 @@ export function installPrivacyFilter(app) {
       ticketKey
     ).toString('base64url');
 
-    res.json({ endpoint, expires, ticket });
+    let childId = null;
+    try { childId = identify(req); } catch { /* An invalid login remains anonymous. */ }
+    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(childId || '')) childId = null;
+    const section = ['chat', 'demo', 'oge', 'session'].includes(req.body.section) ? req.body.section : 'unknown';
+    const context = sealIncidentContext({
+      id: incidentId(ticket), childId, section: section === 'unknown' ? 'demo' : section,
+      topicId: typeof req.body.topicId === 'string' && /^[\w.-]{1,80}$/.test(req.body.topicId) ? req.body.topicId : null,
+      expires: Date.now() + 600000
+    }, process.env.JWT_SECRET);
+    res.json({ endpoint, expires, ticket, context });
   });
 
   for (const path of ['/api/chat', '/api/demo', '/api/sessions', '/api/child/oge-diagnostic']) {
