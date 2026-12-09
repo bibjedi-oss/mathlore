@@ -15,6 +15,9 @@ const privacyFilter = (() => {
   }
 
   async function check(item, overrides = {}) {
+    if (item.image && (typeof item.image.data !== 'string' || item.image.data.length > 4 * Math.ceil(4 * 1024 * 1024 / 3))) {
+      throw new Error('Фото слишком большое. Сними один лист ближе или выбери меньшее разрешение камеры.');
+    }
     const payload = JSON.stringify(item.image
       ? { text: item.text || '', image: { mimeType: item.image.mimeType, data: item.image.data } }
       : { text: item.text });
@@ -60,6 +63,7 @@ const privacyFilter = (() => {
         ? 'Не удалось уверенно проверить материал. Переформулируй сообщение или пришли более чёткое фото.'
         : 'Уберите личные данные или обрежьте фото до условия задачи.');
     }
+    if (result.status === 413) throw new Error('Фото слишком большое. Сними один лист ближе или выбери меньшее разрешение камеры.');
     if (!result.ok) throw new Error('Проверка временно недоступна. Попробуйте позже.');
 
     const { text, proof } = await result.json();
@@ -83,8 +87,19 @@ const privacyFilter = (() => {
   async function post(path, options) {
     const data = JSON.parse(options.body);
 
-    if (data.images) {
-      if (!Array.isArray(data.images) || data.images.length > 6) {
+    if (data.pages) {
+      if (!Array.isArray(data.pages) || !data.pages.length || data.pages.length > 6) {
+        throw new Error('Можно проверить от одной до шести фотографий за раз.');
+      }
+      const pages=[];
+      for (const page of data.pages) {
+        if (typeof page?.content !== 'string') throw new Error('Не удалось проверить страницу.');
+        pages.push(await check({text:page.content}, {section:'oge'}));
+      }
+      data.pages=pages;
+      delete data.images;
+    } else if (data.images) {
+      if (!Array.isArray(data.images) || !data.images.length || data.images.length > 6) {
         throw new Error('Можно проверить не более шести фотографий за раз.');
       }
       data.pages = [];
