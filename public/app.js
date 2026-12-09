@@ -56,6 +56,7 @@ let selectedSpecialCourse = null;
 let _lobbyOpenChapters = new Set();
 let _lobbyOpenThemes = new Set();
 let ogeWeakTopics = null;
+let releaseOgePhotos = () => {};
 
 // ── Welcome modal ─────────────────────────────────────────────────────────────
 function showWelcomeModal(emoji, text, btnText) {
@@ -200,6 +201,7 @@ async function saveSession(phase) {
 
 // ── Screen routing ─────────────────────────────────────────────────────────────
 function hideAll() {
+  releaseOgePhotos();
   authScreen.classList.add("hidden");
   dashboardScreen.classList.add("hidden");
   mainHeader.classList.add("hidden");
@@ -1059,8 +1061,16 @@ async function renderGradeSelect() {
 }
 
 async function renderOgeSetup() {
+  releaseOgePhotos();
   appDiv.classList.add("fullscreen-map");
   let uploadedFiles = [];
+  let previewUrls = [];
+  let disposed = false;
+  releaseOgePhotos = () => {
+    disposed = true;
+    previewUrls.forEach(url => URL.revokeObjectURL(url));
+    previewUrls = []; uploadedFiles = [];
+  };
 
   lobbyScreen.innerHTML = `
     <div class="oge-setup-screen">
@@ -1093,17 +1103,34 @@ async function renderOgeSetup() {
       </div>
     </div>`;
 
-  document.getElementById("ogeBackBtn").addEventListener("click", () => renderGradeSelect());
+  document.getElementById("ogeBackBtn").addEventListener("click", () => { releaseOgePhotos(); renderGradeSelect(); });
 
   document.getElementById("ogeAddPhotoBtn").addEventListener("click", () => {
     document.getElementById("ogePhotoInput").click();
   });
 
-  document.getElementById("ogePhotoInput").addEventListener("change", (e) => {
-    uploadedFiles = uploadedFiles.concat(Array.from(e.target.files));
+  document.getElementById("ogePhotoInput").onchange = async (e) => {
+    const files = Array.from(e.target.files);
     e.target.value = "";
-    renderThumbs();
-  });
+    const addBtn=document.getElementById("ogeAddPhotoBtn");
+    const analyzeBtn=document.getElementById("ogeAnalyzeBtn");
+    const hint=document.getElementById("ogeAnalyzeHint");
+    if (files.length + uploadedFiles.length > 6) { hint.textContent="Можно добавить не более шести фотографий."; return; }
+    addBtn.disabled=true; analyzeBtn.disabled=true;
+    hint.textContent="Подготавливаю фото...";
+    try {
+      for (const file of files) {
+        const thumbnail=await photoUpload.thumbnail(file);
+        if (disposed) return;
+        uploadedFiles.push(file); previewUrls.push(URL.createObjectURL(thumbnail));
+      }
+      if (!disposed) renderThumbs();
+    } catch (error) {
+      if (!disposed) { renderThumbs(); hint.textContent=error?.message || "Не удалось открыть фото."; }
+    } finally {
+      if (!disposed) { addBtn.disabled=false; analyzeBtn.disabled=uploadedFiles.length===0; }
+    }
+  };
 
   function renderThumbs() {
     const thumbsDiv = document.getElementById("ogeThumbs");
@@ -1112,11 +1139,15 @@ async function renderOgeSetup() {
     if (!thumbsDiv) return;
     thumbsDiv.innerHTML = uploadedFiles.map((f, i) => `
       <div class="oge-thumb-wrap">
-        <img class="oge-thumb" src="${URL.createObjectURL(f)}" />
+        <img class="oge-thumb" src="${previewUrls[i]}" />
         <button class="oge-thumb-remove" data-idx="${i}">✕</button>
       </div>`).join("");
     thumbsDiv.querySelectorAll(".oge-thumb-remove").forEach(btn => {
-      btn.addEventListener("click", () => { uploadedFiles.splice(parseInt(btn.dataset.idx), 1); renderThumbs(); });
+      btn.addEventListener("click", () => {
+        const index=parseInt(btn.dataset.idx);
+        URL.revokeObjectURL(previewUrls[index]); previewUrls.splice(index,1);
+        uploadedFiles.splice(index,1); renderThumbs();
+      });
     });
     analyzeBtn.disabled = uploadedFiles.length === 0;
     hint.textContent = uploadedFiles.length > 0 ? `${uploadedFiles.length} фото загружено` : "Загрузи хотя бы 1 фото";
@@ -1126,21 +1157,34 @@ async function renderOgeSetup() {
     const analyzeBtn = document.getElementById("ogeAnalyzeBtn");
     const hint = document.getElementById("ogeAnalyzeHint");
     analyzeBtn.disabled = true;
+    document.getElementById("ogeAddPhotoBtn").disabled = true;
+    document.querySelectorAll(".oge-thumb-remove").forEach(button => button.disabled=true);
     analyzeBtn.textContent = "Анализирую...";
     hint.textContent = "Это займёт около минуты";
     try {
-      const base64Images = await Promise.all(uploadedFiles.map(f => fileToBase64(f)));
-      const mediaTypes = uploadedFiles.map(f => f.type || "image/jpeg");
+      const pages=[];
+      for (const file of uploadedFiles) {
+        const image=await photoUpload.prepare(file);
+        if (disposed) return;
+        pages.push(await privacyFilter.check({image}, {section:'oge'}));
+        if (disposed) return;
+        hint.textContent=`Проверено страниц: ${pages.length} из ${uploadedFiles.length}`;
+      }
       const res = await privacyFilter.post("/api/child/oge-diagnostic", {
         method: "POST",
         headers: apiHeaders(),
-        body: JSON.stringify({ images: base64Images.map((d, i) => ({ data: d, mediaType: mediaTypes[i] })) })
+        body: JSON.stringify({ pages })
       });
       if (!res.ok) throw new Error("server error");
       const data = await res.json();
+      if (disposed) return;
       ogeWeakTopics = data.weakTopicIds;
+      releaseOgePhotos();
       renderOgePrepScreen();
     } catch (error) {
+      if (disposed) return;
+      document.getElementById("ogeAddPhotoBtn").disabled = false;
+      document.querySelectorAll(".oge-thumb-remove").forEach(button => button.disabled=false);
       if (analyzeBtn) {
         analyzeBtn.disabled = false;
         analyzeBtn.textContent = "Анализировать";
@@ -1772,15 +1816,6 @@ micBtn.addEventListener("touchstart", e => { e.preventDefault(); startRecording(
 micBtn.addEventListener("touchend", () => stopRecording());
 
 // ── Photo ─────────────────────────────────────────────────────────────────────
-function fileToBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result.split(",")[1]);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
-
 photoBtn.addEventListener("click", () => photoInput.click());
 photoInput.addEventListener("change", async () => {
   const file = photoInput.files[0]; photoInput.value = "";
@@ -1789,11 +1824,10 @@ photoInput.addEventListener("change", async () => {
   isWaiting = true;
   setControls(false);
   try {
-    const base64 = await fileToBase64(file);
-    const mediaType = file.type || "image/jpeg";
+    const image = await photoUpload.prepare(file);
     const checked = await privacyFilter.check({
       text: "Я написал ответ на бумаге. Прочитай что там написано и продолжай разговор как обычно.",
-      image: { mimeType: mediaType, data: base64 }
+      image
     });
     if (history !== (isDemoMode ? demoMessages : messages) || chatScreen.classList.contains("hidden")) {
       isWaiting = false;

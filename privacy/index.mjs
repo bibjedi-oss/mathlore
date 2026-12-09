@@ -38,8 +38,12 @@ export async function handler(event, context) {
     message = { text: item.text };
     if (item.image) {
       if (!['image/png', 'image/jpeg'].includes(item.image.mimeType) ||
-          typeof item.image.data !== 'string' ||
-          !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(item.image.data)) {
+          typeof item.image.data !== 'string') {
+        return reply(400, {});
+      }
+      if (item.image.data.length > 4 * Math.ceil(4 * 1024 * 1024 / 3)) return reply(413, {});
+      // Avoid a repeated capture group: multi-megabyte input exhausted V8's stack.
+      if (item.image.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(item.image.data)) {
         return reply(400, {});
       }
       const bytes = Buffer.from(item.image.data, 'base64');

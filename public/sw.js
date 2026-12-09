@@ -1,11 +1,12 @@
-const CACHE = "archimath-v9";
+const CACHE = "archimath-v10";
 const MEDIA = "https://mklrocckfuoymqvunsmr.supabase.co/storage/v1/object/public/mathlore-assets/";
 
 const STATIC = [
   "/app",
   "/style.css?v=6",
-  "/privacy-filter.js?v=3",
-  "/app.js?v=25",
+  "/photo-upload.js?v=1",
+  "/privacy-filter.js?v=4",
+  "/app.js?v=26",
   "/curriculum.js?v=5",
   "/map.webp",
   "/bg-logic.jpg",
@@ -35,6 +36,7 @@ self.addEventListener("activate", e => {
 });
 
 self.addEventListener("fetch", e => {
+  if (e.request.method !== "GET") return;
   const url = new URL(e.request.url);
 
   // API и авторизация — только сеть
