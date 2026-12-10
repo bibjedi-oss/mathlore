@@ -1,12 +1,12 @@
 ﻿const curriculum = [
-  { grade: 1,  label: "1 класс",  locked: true, subjects: [] },
-  { grade: 2,  label: "2 класс",  locked: true, subjects: [] },
-  { grade: 3,  label: "3 класс",  locked: true, subjects: [] },
-  { grade: 4,  label: "4 класс",  locked: true, subjects: [] },
-  { grade: 5,  label: "5 класс",  locked: true, subjects: [] },
-  { grade: 6,  label: "6 класс",  locked: true, subjects: [] },
+  { grade: 1,  label: "Раздел 1",  locked: true, subjects: [] },
+  { grade: 2,  label: "Раздел 2",  locked: true, subjects: [] },
+  { grade: 3,  label: "Раздел 3",  locked: true, subjects: [] },
+  { grade: 4,  label: "Раздел 4",  locked: true, subjects: [] },
+  { grade: 5,  label: "Раздел 5",  locked: true, subjects: [] },
+  { grade: 6,  label: "Раздел 6",  locked: true, subjects: [] },
   {
-    grade: 7, label: "7 класс",
+    grade: 7, label: "Раздел 7",
     subjects: [
       {
         id: "algebra", label: "Алгебра", icon: "𝑥",
@@ -141,7 +141,7 @@
     ]
   },
   {
-    grade: 8, label: "8 класс", locked: true,
+    grade: 8, label: "Раздел 8", locked: true,
     subjects: [
       {
         id: "algebra", label: "Алгебра", icon: "𝑥",
@@ -210,7 +210,7 @@
     ]
   },
   {
-    grade: 9, label: "9 класс",
+    grade: 9, label: "Раздел 9",
     subjects: [
       {
         id: "algebra", label: "Алгебра", icon: "𝑥",
@@ -254,8 +254,8 @@
       },
     ]
   },
-  { grade: 10, label: "10 класс", locked: true, subjects: [] },
-  { grade: 11, label: "11 класс", locked: true, subjects: [] },
+  { grade: 10, label: "Раздел 10", locked: true, subjects: [] },
+  { grade: 11, label: "Раздел 11", locked: true, subjects: [] },
 ];
 
 const specialCourses = [

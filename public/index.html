@@ -28,7 +28,7 @@
 
         <!-- Ребёнок (по умолчанию) -->
         <div id="childAuthPanel" class="auth-panel">
-          <input id="childName" class="auth-input" type="text" placeholder="Твоё имя" />
+          <input id="childName" class="auth-input" type="text" placeholder="Псевдоним для входа" autocomplete="username" />
           <input id="childPassword" class="auth-input" type="password" placeholder="Пароль" autocomplete="current-password" />
           <div id="childAuthError" class="auth-error hidden"></div>
           <button id="childAuthBtn" class="auth-btn">Войти</button>
@@ -41,8 +41,8 @@
             <button class="auth-mode active" data-mode="login">Войти</button>
             <button class="auth-mode" data-mode="register">Зарегистрироваться</button>
           </div>
-          <input id="parentName" class="auth-input hidden" type="text" placeholder="Ваше имя" />
-          <input id="parentEmail" class="auth-input" type="email" placeholder="Email" autocomplete="email" />
+          <input id="parentName" class="auth-input hidden" type="text" placeholder="Псевдоним (без настоящего имени)" />
+          <input id="parentEmail" class="auth-input" type="email" placeholder="Логин (email)" autocomplete="email" />
           <input id="parentPassword" class="auth-input" type="password" placeholder="Пароль" autocomplete="current-password" />
           <div id="parentAuthError" class="auth-error hidden"></div>
           <label id="consentLabel" class="auth-consent hidden">
@@ -169,10 +169,10 @@
 
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
-  <script src="curriculum.js?v=6"></script>
+  <script src="curriculum.js?v=7"></script>
   <script src="photo-upload.js?v=1"></script>
   <script src="privacy-filter.js?v=4"></script>
-  <script src="app.js?v=27"></script>
+  <script src="app.js?v=28"></script>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js");

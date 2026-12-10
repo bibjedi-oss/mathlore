@@ -48,7 +48,7 @@ let currentAudio = null;
 let isSpeaking = false;
 let isRecording = false;
 let transcript = "";
-let currentUser = null; // { role, id, name, grade, ... }
+let currentUser = null; // { role, id, name, ... }
 let authToken = null;
 let selectedGrade = null;
 let selectedSubject = null;
@@ -78,7 +78,7 @@ function showChildCredentials(name, password) {
   document.getElementById("welcomeModalText").innerHTML = `
     <div style="text-align:left;font-size:14px;line-height:1.7">
       <b>Профиль создан!</b><br>
-      Имя: <b>${name}</b> · Пароль: <b>${password}</b><br><br>
+      Псевдоним: <b>${name}</b> · Пароль: <b>${password}</b><br><br>
       Установите приложение на телефон ребёнка:
       <div style="text-align:center;margin:12px 0 4px">
         <img src="/qr.jpg" alt="QR для скачивания" style="width:140px;height:140px;border-radius:8px;border:2px solid rgba(255,208,128,0.3)" />
@@ -627,7 +627,7 @@ document.getElementById("parentAuthBtn").addEventListener("click", async () => {
     currentUser = parseToken(data.token);
     showDashboard();
     if (parentMode === "register") {
-      showWelcomeModal("👋", "Добро пожаловать в ArchiMath! Добавьте ребёнка в кабинете — задайте имя и пароль для его входа. Прогресс будет виден вам здесь в любое время.", "Перейти в кабинет");
+      showWelcomeModal("👋", "Добро пожаловать в ArchiMath! Добавьте ребёнка в кабинете — задайте псевдоним и пароль для его входа. Прогресс будет виден вам здесь в любое время.", "Перейти в кабинет");
     }
   } catch {
     errEl.textContent = "Нет связи с сервером"; errEl.classList.remove("hidden");
@@ -747,7 +747,6 @@ async function renderDashboard() {
         ${children.map(c => `
           <div class="dash-child-card" data-id="${c.id}">
             <div class="dash-child-name">${c.name}</div>
-            <div class="dash-child-grade">${c.grade ? c.grade + " класс" : ""}</div>
             <button class="dash-progress-btn" data-id="${c.id}">Прогресс →</button>
           </div>`).join("")}
       </div>
@@ -765,18 +764,12 @@ async function renderDashboard() {
 }
 
 function addChildForm() {
-  const gradeOpts = [7, 8, 9].map(g => `<option value="${g}">${g} класс</option>`).join("");
-  const qOpts = [1,2,3,4].map(q => `<option value="${q}">${q} четверть</option>`).join("");
   return `
     <div class="dash-add-child">
       <div class="dash-add-title">Добавить ребёнка</div>
-      <input id="newChildName" class="auth-input" type="text" placeholder="Имя ребёнка" />
+      <input id="newChildName" class="auth-input" type="text" placeholder="Псевдоним ученика" autocomplete="off" />
       <input id="newChildPassword" class="auth-input" type="text" placeholder="Пароль для входа" />
-      <div class="dash-add-row">
-        <select id="newChildGrade" class="auth-input dash-select"><option value="">Класс</option>${gradeOpts}</select>
-        <select id="newChildQuarter" class="auth-input dash-select"><option value="">Четверть</option>${qOpts}</select>
-      </div>
-      <div class="dash-add-hint">Классы и четверти до выбранных будут разблокированы</div>
+      <div class="dash-add-hint">Придумайте псевдоним без настоящего имени и фамилии.</div>
       <div id="addChildError" class="auth-error hidden"></div>
       <button id="addChildBtn" class="auth-btn">Добавить</button>
     </div>`;
@@ -820,16 +813,14 @@ function setupAddChildForm() {
     const btn = document.getElementById("addChildBtn");
     const name = document.getElementById("newChildName").value.trim();
     const password = document.getElementById("newChildPassword").value.trim();
-    const currentGrade = parseInt(document.getElementById("newChildGrade").value) || null;
-    const currentQuarter = parseInt(document.getElementById("newChildQuarter").value) || null;
     const errEl = document.getElementById("addChildError");
     errEl.classList.add("hidden");
-    if (!name || !password) { errEl.textContent = "Введите имя и пароль"; errEl.classList.remove("hidden"); return; }
+    if (!name || !password) { errEl.textContent = "Введите псевдоним и пароль"; errEl.classList.remove("hidden"); return; }
     btn.disabled = true; btn.textContent = "Добавляю...";
     try {
       const res = await fetch("/api/parent/children", {
         method: "POST", headers: apiHeaders(),
-        body: JSON.stringify({ name, password, grade: currentGrade, currentGrade, currentQuarter })
+        body: JSON.stringify({ name, password })
       });
       const data = await res.json();
       if (!res.ok) { errEl.textContent = data.error || "Ошибка"; errEl.classList.remove("hidden"); btn.disabled = false; btn.textContent = "Добавить"; return; }
@@ -863,7 +854,7 @@ async function loadChildProgress(childId, childName) {
     for (const s of sessions) {
       let placed = false;
       for (const grade of curriculum) {
-        for (const q of (grade.themes ?? grade.quarters)) {
+        for (const q of (grade.subjects ?? []).flatMap(subj => subj.chapters ?? [])) {
           if ((q.paragraphs ?? q.topics).some(t => t.id === s.topic_id)) {
             const key = `${grade.grade}-${q.id}`;
             if (!themeMap.has(key)) {
@@ -983,19 +974,14 @@ function renderLobby() {
 }
 
 function isGradeUnlocked(gradeNum) {
-  if (gradeNum === selectedGrade) return true;
-  const cg = currentUser?.currentGrade ?? 11;
-  return gradeNum <= cg;
+  return curriculum.some(g => g.grade === gradeNum && !g.locked);
 }
 
 function isThemeUnlocked(gradeNum) {
-  if (gradeNum === selectedGrade) return true;
-  const cg = currentUser?.currentGrade ?? 11;
-  return gradeNum <= cg;
+  return curriculum.some(g => g.grade === gradeNum && !g.locked);
 }
 
 function isTopicUnlocked(topics, topicIndex, progress, gradeNum) {
-  if (gradeNum !== undefined && (currentUser?.currentGrade ?? 1) > gradeNum) return true;
   if (gradeNum !== undefined && gradeNum === selectedGrade) return true;
   const topic = topics[topicIndex];
   if (topicIndex === 0) {
@@ -1029,7 +1015,7 @@ async function renderGradeSelect() {
         <img class="grade-map" src="/map.webp" alt="" />
         <div class="grade-screen-title">
           <div class="grade-title-box">
-            <p class="welcome-sub">Выбери свой класс</p>
+            <p class="welcome-sub">Выбери раздел обучения</p>
           </div>
         </div>
         ${curriculum.map((g, i) => {
@@ -1052,7 +1038,7 @@ async function renderGradeSelect() {
           return `<button class="${cls}" data-special-id="${sc.id}" style="left:${l}%;top:${t}%" ${locked ? "disabled" : ""}>${lbl}</button>`;
         }).join("")}
       </div>
-      ${currentUser && currentUser.grade >= 9 ? `
+      ${currentUser ? `
       <div class="oge-lobby-card" id="ogeLobbyCard">
         <div class="oge-lobby-card-inner">
           <div class="oge-lobby-emoji">📝</div>
@@ -1251,7 +1237,7 @@ async function renderOgePrepScreen() {
       subjectsHtml += `<div class="oge-subject"><div class="oge-subject-title">${subj.label}</div>${chaptersHtml}</div>`;
     }
     if (!subjectsHtml) continue;
-    gradesHtml += `<div class="oge-grade"><div class="oge-grade-title">${gradeData.grade} класс</div>${subjectsHtml}</div>`;
+    gradesHtml += `<div class="oge-grade"><div class="oge-grade-title">${gradeData.label}</div>${subjectsHtml}</div>`;
   }
 
   lobbyScreen.innerHTML = `
@@ -1447,7 +1433,7 @@ async function renderSubjectSelect(gradeNum) {
     <div class="cave-screen">
       <img class="cave-bg" src="${gradeBg(gradeNum)}" alt="" />
       <div class="cave-header">
-        <button class="cave-back-btn">← Классы</button>
+        <button class="cave-back-btn">← Разделы</button>
         <div class="cave-grade-title">${gradeData.label}</div>
       </div>
       <div class="subject-cards">
@@ -1468,7 +1454,7 @@ async function renderSubjectSelect(gradeNum) {
 
   lobbyScreen.querySelector(".cave-back-btn").addEventListener("click", () => {
     selectedSubject = null;
-    renderSubjectSelect(selectedGrade);
+    renderGradeSelect();
   });
   lobbyScreen.querySelectorAll(".subject-card").forEach(card => {
     card.addEventListener("click", () => {
@@ -1877,7 +1863,7 @@ async function sendToAPI() {
     const res = await privacyFilter.post("/api/chat", {
       method: "POST", headers: apiHeaders(),
       body: JSON.stringify({
-        messages, topic, phase: currentPhase, noTextbook: isSpecialCourseTopic(currentTopicId),
+        messages, topic, topicId: currentTopicId, phase: currentPhase, noTextbook: isSpecialCourseTopic(currentTopicId),
         tasks: isExercisePhase ? [currentTasks[currentTasksDone]] : currentTasks,
         isLastTask: isExercisePhase && currentTasksDone === currentTasks.length - 1,
         concepts: currentConcepts, theoryImages: currentTheoryImages, notebookRequested
