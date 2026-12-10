@@ -24,7 +24,7 @@ function redactReportIdentity(text, name) {
 
 // Check the assembled report as one document so separated fragments are assessed together.
 // Keep aggregate metrics for all sessions; large reports use a bounded sample of whole turns.
-export function buildReportInput(sessions, { childName, messagesPerSession = 8, period = "", grade } = {}) {
+export function buildReportInput(sessions, { childName, messagesPerSession = 8, period = "" } = {}) {
   const redact = value => redactReportIdentity(value, childName);
   const sections = sessions.map(session => {
     const messages = (Array.isArray(session.messages) ? session.messages : []).filter(message =>
@@ -38,8 +38,7 @@ export function buildReportInput(sessions, { childName, messagesPerSession = 8, 
   });
   const done = sessions.filter(session => session.phase === "done").length;
   const heading = redact("Учебный отчёт о школьнике.\nТем начато: " + sessions.length + ", завершено: " + done +
-    (period ? "\nПериод: " + period : "") +
-    (Number.isInteger(grade) && grade >= 1 && grade <= 11 ? "\nКласс: " + grade : "") + "\n");
+    (period ? "\nПериод: " + period : "") + "\n");
   const suffix = "\nМатериал — выборка учебных диалогов. Не делай выводов о пропущенных репликах.";
   const available = MAX_REPORT_LENGTH - heading.length - suffix.length;
   if (available <= 0) throw new ReportPrivacyError(422, "Слишком большой объём данных для безопасного отчёта.");

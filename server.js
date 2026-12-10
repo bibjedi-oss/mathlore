@@ -283,20 +283,20 @@ app.post("/api/auth/child-login", async (req, res) => {
   try {
     const { data: child, error } = await supabase
       .from("children")
-      .select("id, name, grade, current_grade, current_quarter, password_hash, parent_id")
+      .select("id, name, password_hash, parent_id")
       .ilike("name", childName.trim())
       .single();
     if (error && error.code !== "PGRST116") {
       console.error("Supabase error on child-login:", error);
       return res.status(500).json({ error: "Сервис временно недоступен, попробуйте позже" });
     }
-    if (!child) return res.status(401).json({ error: "Имя не найдено" });
+    if (!child) return res.status(401).json({ error: "Псевдоним не найден" });
 
     const valid = await bcrypt.compare(password, child.password_hash);
     if (!valid) return res.status(401).json({ error: "Неверный пароль" });
 
-    const token = jwt.sign({ role: "child", id: child.id, parentId: child.parent_id, name: child.name, grade: child.grade, currentGrade: child.current_grade ?? child.grade ?? 1, currentQuarter: child.current_quarter ?? 1 }, JWT_SECRET, { expiresIn: "30d" });
-    res.json({ token, user: { id: child.id, name: child.name, grade: child.grade } });
+    const token = jwt.sign({ role: "child", id: child.id, parentId: child.parent_id, name: child.name }, JWT_SECRET, { expiresIn: "30d" });
+    res.json({ token, user: { id: child.id, name: child.name } });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Ошибка сервера" });
@@ -306,24 +306,24 @@ app.post("/api/auth/child-login", async (req, res) => {
 // ── Parent cabinet ───────────────────────────────────────────────────────────
 
 app.post("/api/parent/children", requireAuth("parent"), async (req, res) => {
-  const { name, password, grade, currentGrade, currentQuarter } = req.body;
-  if (!name || !password) return res.status(400).json({ error: "Имя и пароль обязательны" });
+  const { name, password } = req.body;
+  if (!name || !password) return res.status(400).json({ error: "Псевдоним и пароль обязательны" });
   try {
     const { data: existing } = await supabase.from("children").select("id").ilike("name", name.trim()).maybeSingle();
-    if (existing) return res.status(409).json({ error: "Это имя уже занято — придумайте другое или добавьте цифру" });
+    if (existing) return res.status(409).json({ error: "Этот псевдоним уже занят — придумайте другое или добавьте цифру" });
     const hash = await bcrypt.hash(password, 10);
     const { data, error } = await supabase
       .from("children")
-      .insert({ parent_id: req.user.id, name: name.trim(), password_hash: hash, grade: grade || null, current_grade: currentGrade || grade || 1, current_quarter: currentQuarter || 1 })
-      .select("id, name, grade, current_grade, current_quarter")
+      .insert({ parent_id: req.user.id, name: name.trim(), password_hash: hash })
+      .select("id, name")
       .single();
     if (error) {
-      if (error.code === "23505") return res.status(409).json({ error: "Ученик с таким именем уже добавлен" });
+      if (error.code === "23505") return res.status(409).json({ error: "Ученик с таким псевдонимом уже добавлен" });
       throw error;
     }
     sendEmail(req.user.email, `Профиль ученика "${data.name}" создан`, `
       <h2>Профиль ученика создан 🎉</h2>
-      <p><b>Имя для входа:</b> ${data.name}</p>
+      <p><b>Псевдоним для входа:</b> ${data.name}</p>
       <p><b>Пароль:</b> ${password}</p>
       <p>Отправьте ученику эту ссылку для входа: <a href="${APP_URL}">${APP_URL}</a></p>
     `);
@@ -353,7 +353,7 @@ app.get("/api/parent/children", requireAuth("parent"), async (req, res) => {
   try {
     const { data, error } = await supabase
       .from("children")
-      .select("id, name, grade, current_grade, current_quarter, created_at")
+      .select("id, name, created_at")
       .eq("parent_id", req.user.id)
       .order("created_at");
     if (error) throw error;
@@ -417,7 +417,7 @@ app.post("/api/parent/child/:id/quarter-analysis", requireAuth("parent"), async 
 app.post("/api/parent/child/:id/overall-analysis", requireAuth("parent"), async (req, res) => {
   try {
     const { data: child } = await supabase
-      .from("children").select("id, name, grade").eq("id", req.params.id).eq("parent_id", req.user.id).single();
+      .from("children").select("id, name").eq("id", req.params.id).eq("parent_id", req.user.id).single();
     if (!child) return res.status(403).json({ error: "Нет доступа" });
 
     const { data: sessions } = await supabase
@@ -428,7 +428,7 @@ app.post("/api/parent/child/:id/overall-analysis", requireAuth("parent"), async 
 
     if (!sessions?.length) return res.json({ analysis: "Пока недостаточно данных. Нужно пройти хотя бы несколько тем." });
 
-    const reportInput = buildReportInput(sessions, { childName: child.name, messagesPerSession: 8, period: "все занятия", grade: child.grade });
+    const reportInput = buildReportInput(sessions, { childName: child.name, messagesPerSession: 8, period: "все занятия" });
     const response = await checkedReport({
       model: currentModel,
       max_tokens: 800,
@@ -688,7 +688,7 @@ function buildSystemPrompt(topic, phase, grade = 7, noTextbook = false, tasks = 
 - Одно сообщение — максимум один SVG` : "";
 
   const base = `ТЕМА УРОКА: ${topic}
-КЛАСС: ${grade}
+РАЗДЕЛ УЧЕБНОЙ ПРОГРАММЫ: ${grade}
 
 ТВОЙ ХАРАКТЕР:
 - Говоришь просто и с энтузиазмом, как старший друг
@@ -697,7 +697,7 @@ function buildSystemPrompt(topic, phase, grade = 7, noTextbook = false, tasks = 
 - Никогда не представляйся в начале
 
 ДЛИНА ОТВЕТОВ: 2-4 предложения. Дети не читают длинные тексты.
-ЯЗЫК: русский, простой, соответствующий ${grade} классу.
+ЯЗЫК: русский, простой, соответствующий сложности учебной темы.
 ФОРМАТИРОВАНИЕ: обычный текст. Никаких **, ##, [], -.${svgHint}
 
 ЗАПРЕТ: никогда не объясняй понятие через само себя. Объясняя "большие числа" — не используй большие числа. Объясняя "дроби" — не используй дроби. Используй только то, что ученик уже точно знает: знакомые предметы, бытовые ситуации.
@@ -708,14 +708,14 @@ function buildSystemPrompt(topic, phase, grade = 7, noTextbook = false, tasks = 
     const levelName = { easy: "лёгкого", medium: "среднего", hard: "сложного" }[phase];
     const currentTask = tasks[0] || "";
     const doneMarkers = isLastTask ? "[ЗАДАНИЕ_ВЫПОЛНЕНО] и [УРОВЕНЬ_ПРОЙДЕН]" : "[ЗАДАНИЕ_ВЫПОЛНЕНО]";
-    return `Ты — Архи, проводишь задания ${levelName} уровня по теме: ${topic} (${grade} класс).
+    return `Ты — Архи, проводишь задания ${levelName} уровня по теме: ${topic} (раздел программы ${grade}).
 
 Текущее задание — дай его прямо сейчас, без вступлений:
 ${currentTask}
 
 ПРАВИЛА — соблюдай строго:
 1. Верный ответ → добавь ${doneMarkers} в конец ответа → коротко похвали (1 предложение). Следующее задание не давай сам — оно придёт отдельным сообщением.
-2. Ошибка на 1-2 попытке → мягко укажи где, дай подсказку уровня ${grade} класса, жди повтора. Не решай сам. Не предлагай угадывать.
+2. Ошибка на 1-2 попытке → мягко укажи где, дай подсказку, соответствующую теме, жди повтора. Не решай сам. Не предлагай угадывать.
    Ошибка на 3-й попытке подряд → разбери это задание сам пошагово, покажи решение целиком, добавь ${doneMarkers} в конец — считается пройденным, дальше не застревай
 3. ВАЖНО: текст задания выводи ДОСЛОВНО как написано выше — не перефразируй и не переводи математику: знаки $, команды \frac, \overline, \cdot и т.д. копируй без изменений
 
@@ -723,11 +723,11 @@ ${base}`;
   }
 
   if (phase === "test") {
-    return `Ты — Архи, проводишь финальное испытание по теме: ${topic} (${grade} класс).
+    return `Ты — Архи, проводишь финальное испытание по теме: ${topic} (раздел программы ${grade}).
 
 Дай ОДНО задание прямо сейчас — без вступлений. Жди ответа (фото или текст).
 
-ВАЖНО: задание должно строго соответствовать теме "${topic}" и точно соответствовать уровню ${grade} класса. Только то, что ученик реально мог узнать на этом уроке — никаких знаний сверх темы.
+ВАЖНО: задание должно строго соответствовать теме "${topic}" и точно соответствовать сложности материала раздела ${grade}. Только то, что ученик реально мог узнать на этом уроке — никаких знаний сверх темы.
 
 ПРАВИЛА — соблюдай строго:
 
@@ -756,11 +756,11 @@ ${base}`;
 
 Дай ОДНУ задачу, которая объединяет всё пройденное в этой теме. Задача должна:
 - Требовать применения нескольких понятий из темы сразу
-- Строго соответствовать уровню ${grade} класса
+- Строго соответствовать сложности материала раздела ${grade}
 - Быть решаемой без знаний за пределами этой темы
 
 После верного ответа скажи коротко что именно молодец применил, и добавь [ТЕСТ_ПРОЙДЕН] в конец.
-Если ошибка — дай короткую подсказку уровня ${grade} класса и жди повторной попытки.
+Если ошибка — дай короткую подсказку, соответствующую теме, и жди повторной попытки.
 
 ${base}`;
   }
@@ -776,7 +776,7 @@ ${base}
 Ты НИКОГДА не объясняешь математическую идею напрямую. Ты задаёшь вопросы, которые шаг за шагом ведут ученика к открытию. Ученик должен сам сформулировать вывод — не ты.
 
 КАК НАЧАТЬ:
-1. Найди реальную историческую ситуацию, связанную с темой — конкретную проблему, которую кому-то нужно было решить в эпоху, соответствующую ${grade} классу (7 класс — Античность и Средневековье, 8 класс — арабская математика и Ренессанс, 9 класс — Эпоха Просвещения и XIX век)
+1. Найди реальную историческую ситуацию, связанную с темой — конкретную проблему, которую кому-то нужно было решить в эпоху, соответствующую разделу программы ${grade} (раздел 7 — Античность и Средневековье, раздел 8 — арабская математика и Ренессанс, раздел 9 — Эпоха Просвещения и XIX век)
 2. Если реальной нет — придумай убедительную. Поставь [ВЫМЫСЕЛ] в самое начало, до первого слова
 3. Опиши ситуацию как загадку и сразу спроси: "Как бы ты это решил?"
 
@@ -894,7 +894,9 @@ app.get("/api/tasks/:topicId/:difficulty", requireAuth("child"), async (req, res
 // ── Chat ──────────────────────────────────────────────────────────────────────
 
 app.post("/api/chat", requireAuth("child"), async (req, res) => {
-  const { messages, topic, phase, noTextbook, tasks, concepts, theoryImages, notebookRequested = false, isLastTask = false } = req.body;
+  const { messages, topic, topicId, phase, noTextbook, tasks, concepts, theoryImages, notebookRequested = false, isLastTask = false } = req.body;
+  // Course difficulty is derived from the selected content, never from a student profile.
+  const courseLevel = Number(typeof topicId === "string" ? topicId.match(/^([1-9]|1[01])(?=[a-z-])/i)?.[1] : 0) || 7;
   if (!messages || !Array.isArray(messages)) return res.status(400).json({ error: "messages required" });
   try {
     const { data: parent } = await supabase
@@ -917,7 +919,7 @@ app.post("/api/chat", requireAuth("child"), async (req, res) => {
     const response = await chatCreateWithRetry({
       model: currentModel,
       max_tokens: 1024,
-      system: buildSystemPrompt(topic || "математика", phase || "theory", req.user.currentGrade ?? 11, !!noTextbook, Array.isArray(tasks) ? tasks : [], Array.isArray(concepts) ? concepts : [], Array.isArray(theoryImages) ? theoryImages : [], !!notebookRequested, !!isLastTask),
+      system: buildSystemPrompt(topic || "математика", phase || "theory", courseLevel, !!noTextbook, Array.isArray(tasks) ? tasks : [], Array.isArray(concepts) ? concepts : [], Array.isArray(theoryImages) ? theoryImages : [], !!notebookRequested, !!isLastTask),
       messages: effectiveMessages,
     });
 
@@ -1159,7 +1161,7 @@ app.get("/api/tutor/parents", requireAuth("tutor"), async (req, res) => {
     if (error) throw error;
     const parentIds = parents.map(p => p.id);
     const { data: children } = parentIds.length
-      ? await supabase.from("children").select("id, name, grade, current_grade, parent_id").in("parent_id", parentIds)
+      ? await supabase.from("children").select("id, name, parent_id").in("parent_id", parentIds)
       : { data: [] };
 
     // Load status data for all children in batch
@@ -1218,19 +1220,19 @@ app.get("/api/tutor/parents", requireAuth("tutor"), async (req, res) => {
 
 // Создать ученика под родителем (репетитор)
 app.post("/api/tutor/parents/:parentId/children", requireAuth("tutor"), async (req, res) => {
-  const { name, password, grade, currentGrade, currentQuarter } = req.body;
-  if (!name || !password) return res.status(400).json({ error: "Имя и пароль обязательны" });
+  const { name, password } = req.body;
+  if (!name || !password) return res.status(400).json({ error: "Псевдоним и пароль обязательны" });
   try {
     const { data: parent } = await supabase.from("parents").select("id").eq("id", req.params.parentId).eq("tutor_id", req.user.id).single();
     if (!parent) return res.status(403).json({ error: "Нет доступа к этому родителю" });
     const hash = await bcrypt.hash(password, 10);
     const { data, error } = await supabase
       .from("children")
-      .insert({ parent_id: req.params.parentId, name: name.trim(), password_hash: hash, grade: grade || null, current_grade: currentGrade || grade || 1, current_quarter: currentQuarter || 1 })
-      .select("id, name, grade, current_grade")
+      .insert({ parent_id: req.params.parentId, name: name.trim(), password_hash: hash })
+      .select("id, name")
       .single();
     if (error) {
-      if (error.code === "23505") return res.status(409).json({ error: "Ученик с таким именем уже существует" });
+      if (error.code === "23505") return res.status(409).json({ error: "Ученик с таким псевдонимом уже существует" });
       throw error;
     }
     res.json({ ...data, password });

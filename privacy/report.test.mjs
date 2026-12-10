@@ -12,7 +12,7 @@ test("report strips names and IDs, preserves math and checks one assembled paylo
   ] }], { childName, grade: 7 });
   for (const privateValue of ["Василий", "Примеров", "ВАСИЛИЙ", id]) assert.ok(!report.includes(privateValue));
   assert.match(report,/2x=4/);
-  assert.match(report,/Класс: 7/);
+  assert.doesNotMatch(report,/Класс:/);
   assert.match(report,/Тем начато: 1, завершено: 1/);
   const ticket = generateKeyPairSync("ed25519"), proof = generateKeyPairSync("ed25519");
   const env = {
