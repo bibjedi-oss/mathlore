@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { installPrivacyFilter } from "./privacy/render.mjs";
+import { buildReportInput, checkedReport, ReportPrivacyError } from "./privacy/report.mjs";
 import { installPrivacyNotifications } from "./privacy/notifications.mjs";
 import express from "express";
 import Anthropic from "@anthropic-ai/sdk";
@@ -388,33 +389,29 @@ app.post("/api/parent/child/:id/quarter-analysis", requireAuth("parent"), async 
       .from("children").select("id, name").eq("id", req.params.id).eq("parent_id", req.user.id).single();
     if (!child) return res.status(403).json({ error: "Нет доступа" });
 
-    const { quarterLabel, topicIds } = req.body;
+    const { topicIds } = req.body;
     if (!Array.isArray(topicIds) || !topicIds.length) return res.status(400).json({ error: "topicIds обязательны" });
 
     const { data: sessions } = await supabase
       .from("topic_sessions")
-      .select("topic_id, topic_label, phase, messages")
+      .select("topic_label, phase, messages")
       .eq("child_id", req.params.id)
       .in("topic_id", topicIds);
 
     if (!sessions?.length) return res.json({ analysis: "По этой четверти пока нет данных для анализа." });
 
-    const SKIP = ["Начни историю прямо сейчас, с первого предложения. Без вступлений."];
-    const statsText = sessions.map(s => {
-      const msgs = (s.messages || []).filter(m => typeof m.content === "string" && !SKIP.includes(m.content));
-      const userCount = msgs.filter(m => m.role === "user").length;
-      const dialog = msgs.slice(-16).map(m => `${m.role === "user" ? "Ученик" : "Архи"}: ${m.content}`).join("\n");
-      return `[Тема: ${s.topic_label || s.topic_id} | Стадия: ${s.phase} | Реплик ученика: ${userCount}]\n${dialog}`;
-    }).join("\n\n---\n\n");
-
-    const response = await chatCreate({
+    const reportInput = buildReportInput(sessions, { childName: child.name, messagesPerSession: 16, period: "учебная четверть" });
+    const response = await checkedReport({
       model: currentModel,
       max_tokens: 600,
-      system: "Ты анализируешь успехи ученика за учебную четверть по математике. Изучи диалоги с ИИ-репетитором и напиши отчёт для родителя (5-6 предложений, без markdown, без заголовков). Охвати: общий прогресс, сильные стороны, трудности, вовлечённость, рекомендации. Пиши тепло, как опытный педагог.",
-      messages: [{ role: "user", content: `Ученик: ${child.name}\nЧетверть: ${quarterLabel}\n\n${statsText}` }]
-    });
+      system: "Ты анализируешь успехи ученика за учебную четверть по математике. Изучи диалоги с ИИ-репетитором и напиши отчёт для родителя (5-6 предложений, без markdown, без заголовков). Охвати: общий прогресс, сильные стороны, трудности, вовлечённость, рекомендации. Пиши тепло, как опытный педагог."
+    }, reportInput, chatCreate);
     res.json({ analysis: response.content.find(b => b.type === "text")?.text ?? "" });
-  } catch (err) { console.error(err); res.status(500).json({ error: "Ошибка сервера" }); }
+  } catch (err) {
+    if (err instanceof ReportPrivacyError) return res.status(err.status).json({ error: err.message });
+    console.error("[REPORT] report generation failed");
+    res.status(500).json({ error: "Ошибка сервера" });
+  }
 });
 
 app.post("/api/parent/child/:id/overall-analysis", requireAuth("parent"), async (req, res) => {
@@ -425,36 +422,31 @@ app.post("/api/parent/child/:id/overall-analysis", requireAuth("parent"), async 
 
     const { data: sessions } = await supabase
       .from("topic_sessions")
-      .select("topic_id, topic_label, phase, messages, created_at")
+      .select("topic_label, phase, messages, created_at")
       .eq("child_id", req.params.id)
       .order("created_at");
 
     if (!sessions?.length) return res.json({ analysis: "Пока недостаточно данных. Нужно пройти хотя бы несколько тем." });
 
-    const done = sessions.filter(s => s.phase === "done").length;
-    const SKIP = ["Начни историю прямо сейчас, с первого предложения. Без вступлений."];
-    const statsText = sessions.map(s => {
-      const msgs = (s.messages || []).filter(m => typeof m.content === "string" && !SKIP.includes(m.content));
-      const userCount = msgs.filter(m => m.role === "user").length;
-      const dialog = msgs.slice(-8).map(m => `${m.role === "user" ? "Ученик" : "Архи"}: ${m.content}`).join("\n");
-      return `[${s.topic_label || s.topic_id} | ${s.phase} | реплик: ${userCount}]\n${dialog}`;
-    }).join("\n\n---\n\n");
-
-    const response = await chatCreate({
+    const reportInput = buildReportInput(sessions, { childName: child.name, messagesPerSession: 8, period: "все занятия", grade: child.grade });
+    const response = await checkedReport({
       model: currentModel,
       max_tokens: 800,
-      system: "Ты составляешь когнитивный портрет ученика на основе занятий с ИИ-репетитором по математике. Напиши отчёт для родителя (6-8 предложений, без markdown, без заголовков). Включи: общий уровень и динамику, когнитивный стиль, сильные стороны, зоны роста, вовлечённость, мягкие наблюдения о внимании или настойчивости (без диагнозов), рекомендации. Пиши как опытный педагог-психолог, тепло и конструктивно.",
-      messages: [{ role: "user", content: `Ученик: ${child.name}${child.grade ? ", " + child.grade + " класс" : ""}\nТем начато: ${sessions.length}, завершено: ${done}\n\n${statsText}` }]
-    });
+      system: "Ты составляешь когнитивный портрет ученика на основе занятий с ИИ-репетитором по математике. Напиши отчёт для родителя (6-8 предложений, без markdown, без заголовков). Включи: общий уровень и динамику, когнитивный стиль, сильные стороны, зоны роста, вовлечённость, мягкие наблюдения о внимании или настойчивости (без диагнозов), рекомендации. Пиши как опытный педагог-психолог, тепло и конструктивно."
+    }, reportInput, chatCreate);
     res.json({ analysis: response.content.find(b => b.type === "text")?.text ?? "" });
-  } catch (err) { console.error(err); res.status(500).json({ error: "Ошибка сервера" }); }
+  } catch (err) {
+    if (err instanceof ReportPrivacyError) return res.status(err.status).json({ error: err.message });
+    console.error("[REPORT] report generation failed");
+    res.status(500).json({ error: "Ошибка сервера" });
+  }
 });
 
 app.post("/api/parent/session/:id/summary", requireAuth("parent"), async (req, res) => {
   try {
     const { data: session, error } = await supabase
       .from("topic_sessions")
-      .select("topic_label, messages, phase, children!inner(parent_id)")
+      .select("topic_label, messages, phase, children!inner(parent_id, name)")
       .eq("id", req.params.id)
       .single();
 
@@ -464,22 +456,18 @@ app.post("/api/parent/session/:id/summary", requireAuth("parent"), async (req, r
     const msgs = session.messages || [];
     if (msgs.length < 2) return res.json({ summary: "Диалог слишком короткий для анализа." });
 
-    const dialogText = msgs
-      .filter(m => typeof m.content === "string")
-      .map(m => `${m.role === "user" ? "Ученик" : "Архи"}: ${m.content}`)
-      .join("\n");
-
-    const response = await chatCreate({
+    const reportInput = buildReportInput([session], { childName: session.children.name, messagesPerSession: msgs.length, period: "одно занятие" });
+    const response = await checkedReport({
       model: currentModel,
       max_tokens: 400,
-      system: "Ты анализируешь диалог ученика с ИИ-репетитором по математике. Напиши краткий отчёт для родителя (4-5 предложений): понял ли ученик тему, где были трудности, насколько был вовлечён, что стоит повторить. Пиши тепло, без markdown.",
-      messages: [{ role: "user", content: `Тема: ${session.topic_label}\n\n${dialogText}` }]
-    });
+      system: "Ты анализируешь диалог ученика с ИИ-репетитором по математике. Напиши краткий отчёт для родителя (4-5 предложений): понял ли ученик тему, где были трудности, насколько был вовлечён, что стоит повторить. Пиши тепло, без markdown."
+    }, reportInput, chatCreate);
 
     const summary = response.content.find(b => b.type === "text")?.text ?? "";
     res.json({ summary });
   } catch (err) {
-    console.error(err);
+    if (err instanceof ReportPrivacyError) return res.status(err.status).json({ error: err.message });
+    console.error("[REPORT] report generation failed");
     res.status(500).json({ error: "Ошибка сервера" });
   }
 });

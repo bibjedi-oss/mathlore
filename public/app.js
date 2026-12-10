@@ -909,7 +909,13 @@ async function loadChildProgress(childId, childName) {
       try {
         const r = await fetch(`/api/parent/child/${childId}/overall-analysis`, { method: "POST", headers: apiHeaders() });
         const data = await r.json();
-        el.textContent = data.analysis || "Нет данных";
+        if (!r.ok) {
+          el.textContent = data.error || "Не удалось сформировать отчёт";
+          el.classList.remove("hidden");
+          btn.textContent = "Повторить"; btn.disabled = false;
+          return;
+        }
+        el.textContent = data.analysis || 'Нет данных';
         el.classList.remove("hidden");
         btn.style.display = "none";
       } catch { btn.textContent = "Ошибка"; btn.disabled = false; }
@@ -928,7 +934,13 @@ async function loadChildProgress(childId, childName) {
             body: JSON.stringify({ quarterLabel: q.themeLabel, topicIds: q.topicIds })
           });
           const data = await r.json();
-          el.textContent = data.analysis || "Нет данных";
+          if (!r.ok) {
+            el.textContent = data.error || "Не удалось сформировать отчёт";
+            el.classList.remove("hidden");
+            btn.textContent = "Повторить"; btn.disabled = false;
+            return;
+          }
+          el.textContent = data.analysis || 'Нет данных';
           el.classList.remove("hidden");
           btn.style.display = "none";
         } catch { btn.textContent = "Ошибка"; btn.disabled = false; }
@@ -944,7 +956,13 @@ async function loadChildProgress(childId, childName) {
         try {
           const r = await fetch(`/api/parent/session/${sessionId}/summary`, { method: "POST", headers: apiHeaders() });
           const data = await r.json();
-          el.textContent = data.summary || "Нет данных";
+          if (!r.ok) {
+            el.textContent = data.error || "Не удалось сформировать отчёт";
+            el.classList.remove("hidden");
+            btn.textContent = "Повторить"; btn.disabled = false;
+            return;
+          }
+          el.textContent = data.summary || 'Нет данных';
           el.classList.remove("hidden");
           btn.style.display = "none";
         } catch { btn.textContent = "Ошибка"; btn.disabled = false; }
