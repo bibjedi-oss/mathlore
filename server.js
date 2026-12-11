@@ -5,6 +5,7 @@ import { installPrivacyNotifications } from "./privacy/notifications.mjs";
 import express from "express";
 import { createRuChat, RU_MODELS, DEFAULT_RU_MODEL, isRuModel } from "./privacy/ru-ai.mjs";
 import { createClient } from "@supabase/supabase-js";
+import { createPrivateDatabase } from "./privacy/ru-db.mjs";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { Resend } from "resend";
@@ -28,12 +29,10 @@ app.use(express.static("public"));
 
 const MODELS = RU_MODELS;
 
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_KEY
-);
+const supabase = createPrivateDatabase(createClient);
 
-const JWT_SECRET = process.env.JWT_SECRET || "change-me-in-production";
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET || Buffer.byteLength(JWT_SECRET) < 32) throw new Error("A strong JWT_SECRET is required");
 const APP_URL = process.env.APP_URL || "https://mathlore.ru";
 
 let currentModel = isRuModel(process.env.DEFAULT_MODEL) ? process.env.DEFAULT_MODEL : DEFAULT_RU_MODEL;

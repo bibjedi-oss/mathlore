@@ -1,0 +1,51 @@
+# Staging configuration; no database or database API port is published.
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mathlore
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set locally}
+    volumes:
+      - mathlore-db:/var/lib/postgresql/data
+    networks: [db_only]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d mathlore"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  db-api:
+    image: postgrest/postgrest:v14.1
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: ${PGRST_DB_URI:?set locally}
+      PGRST_DB_SCHEMAS: public
+      PGRST_JWT_SECRET: ${DB_API_JWT_SECRET:?set locally}
+      PGRST_DB_POOL: "15"
+      PGRST_SERVER_PORT: "3000"
+      PGRST_LOG_LEVEL: warn
+    networks: [db_only, api_only]
+  app:
+    build:
+      context: ..
+      dockerfile: migration/Dockerfile
+    restart: unless-stopped
+    depends_on: [db-api]
+    env_file: app.env
+    environment:
+      DB_API_JWT_SECRET: ${DB_API_JWT_SECRET:?set locally}
+      PORT: "3000"
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks: [api_only, outbound]
+networks:
+  db_only:
+    internal: true
+  api_only:
+    internal: true
+  outbound: {}
+volumes:
+  mathlore-db:

@@ -1,0 +1,11 @@
+**
+!package.json
+!package-lock.json
+!server.js
+!tasks-seed.json
+!privacy/
+!privacy/**
+!public/
+!public/**
+!migration/
+!migration/Dockerfile
