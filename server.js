@@ -1438,5 +1438,5 @@ async function seedTasks() {
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, async () => {
   console.log(`MathLore: http://localhost:${PORT}`);
-  await seedTasks();
+  if (process.env.SEED_TASKS === "true") await seedTasks();
 });
