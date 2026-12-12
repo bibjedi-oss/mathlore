@@ -787,14 +787,12 @@ function showIphoneModal() {
 
 function showAndroidModal() {
   const apkUrl = window.location.origin + "/apk";
-  const gdriveUrl = "https://drive.google.com/uc?export=download&id=1SGOtm2ZrOH9SaW_RDhLlTp10TDVFTH3t";
   document.getElementById("welcomeModalEmoji").textContent = "🤖";
   document.getElementById("welcomeModalText").innerHTML = `
     <div style="text-align:left;font-size:14px;line-height:1.7">
       <b>Установка на Android</b><br><br>
       <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px">
         <a href="${apkUrl}" target="_blank" rel="noopener" class="auth-btn" style="text-align:center;text-decoration:none;display:block">📥 Скачать с Яндекс-диска</a>
-        <a href="${gdriveUrl}" target="_blank" rel="noopener" class="auth-btn" style="text-align:center;text-decoration:none;display:block">📥 Скачать с Google Drive</a>
         <a href="https://t.me/bibikin" target="_blank" rel="noopener" class="auth-btn auth-btn-secondary" style="text-align:center;text-decoration:none;display:block">✈️ Если не получается — напишите нам в Telegram</a>
       </div>
       <div style="font-size:12px;opacity:0.6;margin-top:12px;line-height:1.5">
@@ -1012,7 +1010,7 @@ async function renderGradeSelect() {
   lobbyScreen.innerHTML = `
     <div class="grade-screen">
       <div class="grade-map-frame">
-        <img class="grade-map" src="/map.webp" alt="" />
+        <img class="grade-map" src="/mathlore-assets/map.webp" alt="" />
         <div class="grade-screen-title">
           <div class="grade-title-box">
             <p class="welcome-sub">Выбери раздел обучения</p>
@@ -1464,12 +1462,12 @@ async function renderSubjectSelect(gradeNum) {
   });
 }
 
-const MEDIA = "https://mklrocckfuoymqvunsmr.supabase.co/storage/v1/object/public/mathlore-assets/";
+const MEDIA = "/mathlore-assets/";
 const GRADE_BG = {
-  1: MEDIA + "bg-1.jpg",
-  2: MEDIA + "bg-2.jpg",
-  3: MEDIA + "bg-3.jpg",
-  4: MEDIA + "bg-4.jpg",
+  1: MEDIA + "bg-1.webp",
+  2: MEDIA + "bg-2.webp",
+  3: MEDIA + "bg-3.webp",
+  4: MEDIA + "bg-4.webp",
   7: MEDIA + "bg-7.jpg",
   8: MEDIA + "bg-8.jpg",
   9: MEDIA + "bg-9.jpg"
