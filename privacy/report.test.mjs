@@ -17,6 +17,7 @@ test("report strips names and IDs, preserves math and checks one assembled paylo
   const ticket = generateKeyPairSync("ed25519"), proof = generateKeyPairSync("ed25519");
   const env = {
     FILTER_URL: "https://functions.yandexcloud.net/test",
+    APP_URL: "https://archimath.example/app",
     FILTER_TICKET_SIGN_KEY: ticket.privateKey.export({type:"pkcs8",format:"der"}).toString("base64"),
     FILTER_VERIFY_KEY: proof.publicKey.export({type:"spki",format:"der"}).toString("base64")
   };
@@ -29,6 +30,7 @@ test("report strips names and IDs, preserves math and checks one assembled paylo
     return "ok";
   };
   const request = async (endpoint, options) => {
+    assert.equal(options.headers.Origin, "https://archimath.example");
     const input=JSON.parse(options.body);
     assert.deepEqual(Object.keys(input).sort(),["expires","payload","ticket"]);
     assert.equal(JSON.parse(input.payload).text, report);
