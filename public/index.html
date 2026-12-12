@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="ArchiMath" />
   <link rel="stylesheet" href="style.css?v=8" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" />
+  <link rel="stylesheet" href="/vendor/katex/katex.min.css" />
 <!-- Yandex.Metrika counter -->
 <script type="text/javascript">(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};m[i].l=1*new Date();for(var j=0;j<document.scripts.length;j++){if(document.scripts[j].src===r){return;}}k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)})(window,document,'script','https://mc.yandex.ru/metrika/tag.js?id=109269582','ym');ym(109269582,'init',{webvisor:true,clickmap:true,trackLinks:true,accurateTrackBounce:true});</script>
 <noscript><div><img src="https://mc.yandex.ru/watch/109269582" style="position:absolute;left:-9999px;" alt="" /></div></noscript>
@@ -47,7 +47,7 @@
           <div id="parentAuthError" class="auth-error hidden"></div>
           <label id="consentLabel" class="auth-consent hidden">
             <input type="checkbox" id="consentCheck" />
-            <span>Даю согласие на автоматизированную обработку моих данных и их передачу третьим лицам (сервисам ИИ) — в соответствии с <a href="https://mathlore.onrender.com/privacy" target="_blank">политикой конфиденциальности</a></span>
+            <span>Даю согласие на автоматизированную обработку моих данных и их передачу третьим лицам (сервисам ИИ) — в соответствии с <a href="/privacy" target="_blank">политикой конфиденциальности</a></span>
           </label>
           <button id="parentAuthBtn" class="auth-btn">Войти</button>
         </div>
@@ -153,7 +153,7 @@
       <div class="modal-text" style="text-align:left;font-size:15px;line-height:1.8">
         <b>Как установить на iPhone</b><br><br>
         1. Открыть <b>Safari</b> → перейти на<br>
-        <span style="color:#ffd080">mathlore.onrender.com/app</span><br><br>
+        <span style="color:#ffd080"><a href="/app" id="localAppLink">/app</a></span><br><br>
         2. Нажать кнопку <b>«Поделиться»</b><br>
         <span style="opacity:0.65;font-size:13px">(квадрат со стрелкой вверх, внизу экрана)</span><br><br>
         3. Выбрать <b>«На экран "Домой"»</b><br><br>
@@ -167,12 +167,13 @@
     <div class="modal-box" id="trialModalBox"></div>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
+  <script src="/vendor/katex/katex.min.js"></script>
+  <script src="/vendor/katex/contrib/auto-render.min.js"></script>
   <script src="curriculum.js?v=7"></script>
   <script src="photo-upload.js?v=1"></script>
   <script src="privacy-filter.js?v=4"></script>
-  <script src="app.js?v=28"></script>
+  <script>document.getElementById("localAppLink").textContent=location.origin+"/app"</script>
+  <script src="app.js?v=29"></script>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js");
