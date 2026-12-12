@@ -3,8 +3,9 @@ import { installPrivacyFilter } from "./privacy/render.mjs";
 import { buildReportInput, checkedReport, ReportPrivacyError } from "./privacy/report.mjs";
 import { installPrivacyNotifications } from "./privacy/notifications.mjs";
 import express from "express";
-import Anthropic from "@anthropic-ai/sdk";
+import { createRuChat, RU_MODELS, DEFAULT_RU_MODEL, isRuModel } from "./privacy/ru-ai.mjs";
 import { createClient } from "@supabase/supabase-js";
+import { createPrivateDatabase } from "./privacy/ru-db.mjs";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { Resend } from "resend";
@@ -26,128 +27,17 @@ installPrivacyFilter(app, { identify: req => {
 } });
 app.use(express.static("public"));
 
-// Прямое подключение к Anthropic недоступно — модели Claude идут через
-// прокси Polza AI (тот же Anthropic-совместимый протокол, авторизация Bearer)
-const anthropic = new Anthropic({
-  baseURL: "https://polza.ai/api",
-  apiKey: null, // без этого SDK молча подхватывает старый ANTHROPIC_API_KEY из окружения и шлёт его вторым заголовком x-api-key
-  authToken: process.env.POLZA_API_KEY
-});
+const MODELS = RU_MODELS;
 
-// Kimi (Moonshot AI) отдаёт Anthropic-совместимый эндпоинт, поэтому используем тот же SDK
-const kimi = process.env.MOONSHOT_API_KEY
-  ? new Anthropic({ apiKey: process.env.MOONSHOT_API_KEY, baseURL: "https://api.moonshot.ai/anthropic" })
-  : null;
+const supabase = createPrivateDatabase(createClient);
 
-// Реестр моделей: какой клиент обслуживает каждую модель, и подпись для кабинета админа
-const MODELS = {
-  "claude-haiku-4-5-20251001": { client: anthropic, label: "Haiku 4.5 ⚡" },
-  "claude-sonnet-5":           { client: anthropic, label: "Sonnet 5" },
-  "claude-opus-5":             { client: anthropic, label: "Opus 5 ★" },
-  "claude-fable-5-1":          { client: anthropic, label: "Fable 5.1" },
-  "kimi-k2.6":                 { client: kimi, label: "Kimi K2.6" },
-  "kimi-k2.7-code":            { client: kimi, label: "Kimi K2.7 Code" },
-  "kimi-k3":                   { client: kimi, label: "Kimi K3" },
-
-  // ChatGPT-модели идут через OpenAI-совместимый эндпоинт Polza: тот же ключ,
-  // другой протокол (см. openaiChatCreate). reasoning_effort: "none" — чтобы
-  // модель не тратила время и токены на рассуждения перед репликой ребёнку.
-  "openai/gpt-6-luna":    { kind: "openai", label: "GPT-6 Luna ⚡" },
-  "openai/gpt-6.1-terra": { kind: "openai", label: "GPT-6.1 Terra", reasoning_effort: "none" },
-  "openai/gpt-6.1-sol":   { kind: "openai", label: "GPT-6.1 Sol" },
-  "openai/gpt-6-astra":   { kind: "openai", label: "GPT-6 Astra ★" }
-};
-
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_KEY
-);
-
-const JWT_SECRET = process.env.JWT_SECRET || "change-me-in-production";
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET || Buffer.byteLength(JWT_SECRET) < 32) throw new Error("A strong JWT_SECRET is required");
 const APP_URL = process.env.APP_URL || "https://mathlore.ru";
 
-let currentModel = process.env.DEFAULT_MODEL || "claude-opus-5";
-
-// Распознавание фото всегда идёт через эту модель, независимо от currentModel —
-// у Kimi нет/слабая поддержка изображений, а качество распознавания не должно
-// зависеть от того, какую модель выбрали для самого диалога
-const VISION_MODEL = "claude-sonnet-5";
-
-function getClient(model) {
-  const client = MODELS[model]?.client;
-  if (!client) throw new Error(`Нет доступного клиента для модели "${model}" (проверь MOONSHOT_API_KEY, если это модель Kimi)`);
-  return client;
-}
-
-// У моделей Kimi "мышление" включено по умолчанию и может съесть весь max_tokens
-// на рассуждения, не оставив места под сам ответ — отключаем его явно.
+let currentModel = isRuModel(process.env.DEFAULT_MODEL) ? process.env.DEFAULT_MODEL : DEFAULT_RU_MODEL;
 function chatCreate(params) {
-  const model = params.model || currentModel;
-  const meta = MODELS[model];
-  if (!meta) throw new Error(`Неизвестная модель "${model}" — добавь её в MODELS`);
-  if (meta.kind === "openai") {
-    return openaiChatCreate({ ...params, model, reasoning_effort: meta.reasoning_effort });
-  }
-  const extra = model.startsWith("kimi-") ? { thinking: { type: "disabled" } } : {};
-  return getClient(model).messages.create({ ...params, model, ...extra });
-}
-
-// ChatGPT-модели обслуживает OpenAI-совместимый эндпоинт того же прокси Polza —
-// протокол другой, поэтому SDK Anthropic сюда не подходит. Ответ приводим к форме
-// Anthropic (content/usage/stop_reason): остальной код её уже ожидает.
-const OPENAI_BASE_URL = "https://polza.ai/api/v1";
-
-function toOpenAIContent(content) {
-  if (typeof content === "string") return content;
-  return content.map(block => {
-    if (block.type === "text") return { type: "text", text: block.text };
-    if (block.type === "image") {
-      const { media_type, data } = block.source || {};
-      return { type: "image_url", image_url: { url: `data:${media_type};base64,${data}` } };
-    }
-    return null;
-  }).filter(Boolean);
-}
-
-async function openaiChatCreate({ model, system, messages, max_tokens, reasoning_effort }) {
-  const body = {
-    model,
-    max_tokens,
-    messages: [
-      ...(system ? [{ role: "system", content: system }] : []),
-      ...messages.map(m => ({ role: m.role, content: toOpenAIContent(m.content) }))
-    ]
-  };
-  if (reasoning_effort) body.reasoning_effort = reasoning_effort;
-
-  const res = await fetch(`${OPENAI_BASE_URL}/chat/completions`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${process.env.POLZA_API_KEY}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify(body)
-  });
-  if (!res.ok) {
-    const detail = (await res.text()).slice(0, 300);
-    throw new Error(`OpenAI-совместимый API ${res.status}: ${detail}`);
-  }
-
-  const data = await res.json();
-  const choice = data.choices?.[0];
-  const raw = choice?.message?.content;
-  const text = Array.isArray(raw)
-    ? raw.filter(p => p.type === "text").map(p => p.text).join("")
-    : (raw ?? "");
-
-  return {
-    content: [{ type: "text", text }],
-    usage: {
-      input_tokens: data.usage?.prompt_tokens ?? 0,
-      output_tokens: data.usage?.completion_tokens ?? 0
-    },
-    stop_reason: choice?.finish_reason ?? null
-  };
+  return createRuChat({ ...params, model: params.model || currentModel });
 }
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
@@ -181,7 +71,7 @@ async function chatCreateWithRetry(params, retries = 2, delayMs = 1000) {
 (async () => {
   try {
     const { data } = await supabase.from("app_settings").select("value").eq("key", "chat_model").maybeSingle();
-    if (data?.value) currentModel = data.value;
+    if (isRuModel(data?.value)) currentModel = data.value;
   } catch (err) {
     console.error("Не удалось загрузить сохранённую модель из БД:", err);
   }
@@ -856,7 +746,7 @@ app.post("/api/demo", async (req, res) => {
     });
     let text = response.content.find(b => b.type === "text")?.text?.trim() ?? "";
     const eurekaReached = text.includes("[ЭВРИКА]");
-    console.log("[DEMO] eurekaReached:", eurekaReached, "| snippet:", text.slice(0, 80));
+    console.log("[DEMO] eurekaReached:", eurekaReached);
     text = text.replace(/\[ЭВРИКА\]/g, "").trim();
     res.json({ reply: text, eurekaReached });
   } catch (err) {
@@ -947,7 +837,6 @@ app.post("/api/chat", requireAuth("child"), async (req, res) => {
         stop_reason: response.stop_reason,
         blocks: response.content?.map(b => b.type),
         rawTextLength: rawText.length,
-        rawTextPreview: rawText.slice(0, 300),
         usage: response.usage
       });
     }
@@ -1065,7 +954,7 @@ app.post("/api/admin/users/:id/notes", requireAuth("admin"), async (req, res) =>
 
 app.get("/api/admin/model", requireAuth("admin"), (req, res) => {
   const available = Object.entries(MODELS)
-    .filter(([, v]) => v.client || v.kind === "openai")
+    .filter(() => !!process.env.YANDEX_API_KEY && !!process.env.YANDEX_FOLDER_ID)
     .map(([id, v]) => ({ id, label: v.label }));
   res.json({ model: currentModel, available });
 });
@@ -1074,8 +963,7 @@ app.post("/api/admin/model", requireAuth("admin"), async (req, res) => {
   const ALLOWED = Object.keys(MODELS);
   const { model } = req.body;
   if (!ALLOWED.includes(model)) return res.status(400).json({ error: "Недопустимая модель" });
-  const meta = MODELS[model];
-  if (!meta.client && meta.kind !== "openai") return res.status(400).json({ error: "Для этой модели не настроен ключ провайдера (MOONSHOT_API_KEY)" });
+  if (!process.env.YANDEX_API_KEY || !process.env.YANDEX_FOLDER_ID) return res.status(503).json({ error: "Не настроен российский ИИ-провайдер" });
   currentModel = model;
   console.log("[ADMIN] Model switched to:", currentModel);
   try {
@@ -1550,5 +1438,5 @@ async function seedTasks() {
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, async () => {
   console.log(`MathLore: http://localhost:${PORT}`);
-  await seedTasks();
+  if (process.env.SEED_TASKS === "true") await seedTasks();
 });

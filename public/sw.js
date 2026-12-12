@@ -1,21 +1,21 @@
-const CACHE = "archimath-v12";
-const MEDIA = "https://mklrocckfuoymqvunsmr.supabase.co/storage/v1/object/public/mathlore-assets/";
+const CACHE = "archimath-v13";
+const MEDIA = "/mathlore-assets/";
 
 const STATIC = [
   "/app",
   "/style.css?v=6",
   "/photo-upload.js?v=1",
   "/privacy-filter.js?v=4",
-  "/app.js?v=28",
+  "/app.js?v=29",
   "/curriculum.js?v=7",
-  "/map.webp",
+  "/mathlore-assets/map.webp",
   "/bg-logic.jpg",
   "/bg-triz.jpg",
   "/favicon.ico",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/icon-180.png",
-  MEDIA + "bg-3.jpg",
+  MEDIA + "bg-3.webp",
   MEDIA + "bg-7.jpg",
   MEDIA + "bg-8.jpg",
   MEDIA + "bg-9.jpg",

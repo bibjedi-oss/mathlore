@@ -66,6 +66,9 @@ export async function checkedReport(params, text, callModel, { env = process.env
   let approved;
   try {
     const endpoint = env.FILTER_URL || "";
+    const appUrl = new URL(env.APP_URL || "https://mathlore.onrender.com");
+    if (appUrl.protocol !== "https:" || appUrl.username || appUrl.password)
+      throw new Error("Report filter requires an HTTPS APP_URL");
     if (!/^https:\/\/functions\.yandexcloud\.net\/[a-z0-9-]+$/.test(endpoint) ||
         typeof text !== "string" || !text.trim() || text.length > MAX_REPORT_LENGTH)
       throw new Error("Filter configuration or input");
@@ -77,7 +80,7 @@ export async function checkedReport(params, text, callModel, { env = process.env
     const ticket = sign(null, Buffer.from(expires + ":" + digest), ticketKey).toString("base64url");
     const result = await request(endpoint, {
       method: "POST", redirect: "error",
-      headers: { "Content-Type": "application/json", Origin: "https://mathlore.onrender.com" },
+      headers: { "Content-Type": "application/json", Origin: appUrl.origin },
       body: JSON.stringify({ payload, expires, ticket }),
       signal: AbortSignal.timeout(30_000)
     });

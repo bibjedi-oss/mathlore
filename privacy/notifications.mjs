@@ -27,7 +27,7 @@ export function createIncidentStore(db) {
       return true;
     },
     async list(offset, status) {
-      let q = db.from('privacy_events').select('id,occurred_at,kind,status,reason,section,topic_id,notification_state,notification_attempts,notification_error,notified_at,child:children(id,name,current_grade,parent:parents(id,name))', { count: 'exact' }).order('occurred_at', { ascending: false }).order('id', { ascending: false });
+      let q = db.from('privacy_events').select('id,occurred_at,kind,status,reason,section,topic_id,notification_state,notification_attempts,notification_error,notified_at,child:children(id,name,parent:parents(id,name))', { count: 'exact' }).order('occurred_at', { ascending: false }).order('id', { ascending: false });
       if (status) q = q.eq('status', status);
       const r = await q.range(offset, offset + 24);
       if (r.error) throw new Error('incident_store_unavailable');
