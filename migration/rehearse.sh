@@ -8,12 +8,14 @@ export POSTGRES_PASSWORD=$(openssl rand -hex 24)
 export DB_API_JWT_SECRET=$(openssl rand -hex 32)
 pw=$(openssl rand -hex 24)
 export PGRST_DB_URI="postgres://archi_authenticator:$pw@db:5432/mathlore"
+install -m 0444 ../server.js "$dir/server.js"
+export TEST_SERVER="$dir/server.js"
 cat > "$dir/test.yml" <<'EOF'
 services:
   app:
     image: migration-app
     volumes:
-      - ../server.js:/app/server.js:ro
+      - ${TEST_SERVER}:/app/server.js:ro
     ports: !reset []
     environment:
       JWT_SECRET: ${DB_API_JWT_SECRET}
@@ -27,6 +29,9 @@ echo "before $before"
 finish(){
  teststack down -v --timeout 5 > /dev/null 2>&1 || echo 'cleanup failed'
  echo "after $(digest)"
+ unlink "$dir/server.js"
+ unlink "$dir/test.yml"
+ rmdir "$dir"
 }
 trap finish EXIT
 teststack up --wait db
