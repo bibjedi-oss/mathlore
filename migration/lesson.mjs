@@ -31,6 +31,13 @@ try{
  console.log('reply',reply.slice(0,100));
  messages.push(await message('assistant',reply));
  const {id}=await post('sessions',{messages,topicId,topicLabel:topic,phase:'theory'},c);
+ const saved=await fetch(base+'sessions/'+topicId,{headers:{Authorization:'Bearer '+c}});
+ if(!saved.ok)throw Error('resume failed');
+ const row=await saved.json();
+ if(row.phase!=='theory'||row.messages.length!==messages.length||row.messages.some((m,i)=>m.role!==messages[i].role||m.content!==messages[i].content||Object.keys(m).length!==2))throw Error('history mismatch');
+ const again=await post('sessions',{messages,topicId,topicLabel:topic,phase:'done'},c);
+ if(!id||again.id!==id)throw Error('duplicate lesson');
+ console.log('resume and update OK');
  const {summary}=await post('parent/session/'+id+'/summary',{},p);
  if(!summary?.trim()||summary.includes(name))throw Error('invalid report');
  console.log('summary',summary.slice(0,140));
@@ -39,6 +46,6 @@ try{
  if(!v)continue;
  const r=await db.from(table).delete({count:'exact'}).eq(k,v);
  console.log('cleanup',table,r.error?.code||r.count);
- if(r.error)process.exitCode=1;
+ if(r.error||r.count!==1)process.exitCode=1;
  }
 }
