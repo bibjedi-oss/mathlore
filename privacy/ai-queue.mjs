@@ -52,7 +52,7 @@ export function makeQueue({parallel=6, spacing=100, capacity=100, waitMs=20000}=
       },deadline);
       if(!data.retry)return data.result;
     }
-    throw busy();
+    throw Object.assign(new Error("AI Studio HTTP 429"),{code:"AI_BUSY"});
   };
 }
 export const enqueue=makeQueue();
