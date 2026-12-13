@@ -12,6 +12,8 @@ cat > "$dir/test.yml" <<'EOF'
 services:
   app:
     image: migration-app
+    volumes:
+      - ../server.js:/app/server.js:ro
     ports: !reset []
     environment:
       JWT_SECRET: ${DB_API_JWT_SECRET}
