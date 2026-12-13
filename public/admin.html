@@ -154,7 +154,7 @@
         </div>
         <div>
           <label style="font-size:12px;color:#888;display:block;margin-bottom:4px">Пароль *</label>
-          <input id="tPassword" type="text" placeholder="пароль" style="width:140px" />
+          <input id="tPassword" type="password" placeholder="пароль" style="width:140px" />
         </div>
         <button class="btn" onclick="createTutor()">+ Создать репетитора</button>
         <span id="tCreateOk" style="color:#2e7d32;font-size:13px;display:none">✓ Создан</span>
@@ -197,7 +197,8 @@
   </div>
 
   <script>
-    let adminToken = localStorage.getItem("mathlore_admin_token");
+    localStorage.removeItem("mathlore_admin_token");
+    let adminToken = sessionStorage.getItem("mathlore_admin_token");
 
     function authHeaders() {
       return { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` };
@@ -219,10 +220,14 @@
       return n.toString();
     }
 
+    function escapeText(value) {
+      return String(value ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+    }
     function tgLink(tg) {
       if (!tg) return `<span class="tg-none">—</span>`;
+      if (typeof tg !== "string" || !/^@?[a-zA-Z0-9_]{1,32}$/.test(tg)) return escapeText(tg);
       const handle = tg.startsWith("@") ? tg.slice(1) : tg;
-      return `<a class="tg-link" href="https://t.me/${handle}" target="_blank">${tg}</a>`;
+      return `<a class="tg-link" href="https://t.me/${handle}" target="_blank" rel="noopener noreferrer">${escapeText(tg)}</a>`;
     }
 
     async function loadUsers() {
@@ -247,13 +252,13 @@
 
       document.getElementById("usersBody").innerHTML = users.map(u => `
         <tr>
-          <td><b>${u.name || "—"}</b></td>
-          <td>${u.email}</td>
+          <td><b>${escapeText(u.name || "—")}</b></td>
+          <td>${escapeText(u.email)}</td>
           <td>${tgLink(u.telegram)}</td>
           <td><span class="credit-badge ${creditClass(u.token_balance ?? 0)}">${formatTokens(u.token_balance ?? 0)}</span></td>
           <td>
             <div class="credit-row">
-              <input class="credit-input" type="number" min="0" value="${u.token_balance ?? 0}" id="ci-${u.id}" />
+              <input class="credit-input" type="number" min="0" value="${escapeText(u.token_balance ?? 0)}" id="ci-${u.id}" />
               <button class="top-up-btn" onclick="topUp('${u.id}')">+ Добавить</button>
               <button class="top-up-btn" style="background:#5a7a3a" onclick="setBalance('${u.id}')">= Задать</button>
               <span class="top-up-ok" id="ok-${u.id}">✓</span>
@@ -261,7 +266,7 @@
           </td>
           <td>
             <div class="credit-row">
-              <input type="text" style="width:130px;padding:5px 8px;border:1.5px solid #ddd;border-radius:8px;font-size:13px;outline:none" placeholder="заметка..." value="${u.notes || ""}" id="note-${u.id}" />
+              <input type="text" style="width:130px;padding:5px 8px;border:1.5px solid #ddd;border-radius:8px;font-size:13px;outline:none" placeholder="заметка..." value="${escapeText(u.notes || "")}" id="note-${u.id}" />
               <button class="top-up-btn" onclick="saveNote('${u.id}')">💾</button>
               <span class="top-up-ok" id="note-ok-${u.id}">✓</span>
             </div>
@@ -275,7 +280,7 @@
         const res = await fetch("/api/admin/model", { headers: authHeaders() });
         const data = await res.json();
         document.getElementById("modelOptions").innerHTML = (data.available || []).map(m => `
-          <label><input class="model-opt" type="radio" name="model" value="${m.id}" /><span>${m.label}</span></label>`).join("");
+          <label><input class="model-opt" type="radio" name="model" value="${escapeText(m.id)}" /><span>${escapeText(m.label)}</span></label>`).join("");
         const radio = document.querySelector(`.model-opt[value="${data.model}"]`);
         if (radio) radio.checked = true;
       } catch {}
@@ -311,7 +316,7 @@
       document.getElementById("leadsBody").innerHTML = leads.map(l => `
         <tr>
           <td>${tgLink(l.telegram)}</td>
-          <td><span class="source-badge">${l.source}</span></td>
+          <td><span class="source-badge">${escapeText(l.source)}</span></td>
           <td class="date">${formatDate(l.created_at)}</td>
         </tr>`).join("");
     }
@@ -384,8 +389,8 @@
       }
       document.getElementById("tutorsBody").innerHTML = tutors.map(t => `
         <tr>
-          <td><b>${t.name || "—"}</b></td>
-          <td>${t.email}</td>
+          <td><b>${escapeText(t.name || "—")}</b></td>
+          <td>${escapeText(t.email)}</td>
           <td><span class="credit-badge ${creditClass(t.token_balance ?? 0)}">${formatTokens(t.token_balance ?? 0)}</span></td>
           <td>
             <div class="credit-row">
@@ -440,7 +445,7 @@
     }
 
     function logout() {
-      localStorage.removeItem("mathlore_admin_token");
+      sessionStorage.removeItem("mathlore_admin_token");
       adminToken = null;
       document.getElementById("loginScreen").style.display = "";
       document.getElementById("dashScreen").style.display = "none";
@@ -473,7 +478,8 @@
         const data = await res.json();
         if (!res.ok) { errEl.textContent = data.error || "Ошибка"; errEl.style.display = "block"; return; }
         adminToken = data.token;
-        localStorage.setItem("mathlore_admin_token", adminToken);
+        sessionStorage.setItem("mathlore_admin_token", adminToken);
+        document.getElementById("adminPassword").value = "";
         showDash();
       } catch {
         errEl.textContent = "Нет связи с сервером"; errEl.style.display = "block";
