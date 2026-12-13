@@ -1,3 +1,4 @@
+import {enqueue} from "./ai-queue.mjs";
 // Russian model provider, with no foreign fallback and no request/response logging.
 export const RU_MODELS = Object.freeze({
   "yandexgpt-5.1": { label: "YandexGPT Pro 5.1" },
@@ -30,7 +31,7 @@ export async function createRuChat({ model = DEFAULT_RU_MODEL, system, messages,
     stream: false,
     store: false
   };
-  const response = await request("https://ai.api.cloud.yandex.net/v1/chat/completions", {
+  const data = await enqueue(() => request("https://ai.api.cloud.yandex.net/v1/chat/completions", {
     method: "POST",
     redirect: "error",
     signal: AbortSignal.timeout(60000),
@@ -41,9 +42,7 @@ export async function createRuChat({ model = DEFAULT_RU_MODEL, system, messages,
       "Content-Type": "application/json"
     },
     body: JSON.stringify(payload)
-  });
-  if (!response.ok) throw new Error("AI Studio HTTP " + response.status);
-  const data = await response.json();
+  }));
   const choice = data.choices?.[0];
   if (typeof choice?.message?.content !== "string") throw new Error("Invalid AI Studio reply");
   return {
