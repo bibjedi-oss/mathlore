@@ -47,24 +47,18 @@ function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 // "Что-то пошло не так", тихо пробуем ещё пару раз с паузой в 1 секунду.
 async function chatCreateWithRetry(params, retries = 2, delayMs = 1000) {
   let lastResponse = null;
-  let lastErr = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
-    try {
+    {
       const response = await chatCreate(params);
       const text = response.content.find(b => b.type === "text")?.text ?? "";
       if (text.trim()) return response;
       lastResponse = response;
-      lastErr = null;
       console.warn(`[RETRY ${attempt + 1}/${retries + 1}] пустой ответ модели`, {
         model: params.model, stop_reason: response.stop_reason, blocks: response.content?.map(b => b.type)
       });
-    } catch (err) {
-      lastErr = err;
-      console.warn(`[RETRY ${attempt + 1}/${retries + 1}] ошибка запроса:`, err.message);
     }
     if (attempt < retries) await sleep(delayMs);
   }
-  if (lastErr) throw lastErr;
   return lastResponse; // все попытки дали пустой текст — возвращаем как есть, дальше решит вызывающий код
 }
 
@@ -298,6 +292,7 @@ app.post("/api/parent/child/:id/quarter-analysis", requireAuth("parent"), async 
     }, reportInput, chatCreate);
     res.json({ analysis: response.content.find(b => b.type === "text")?.text ?? "" });
   } catch (err) {
+    if (err?.code === "AI_BUSY") return res.status(503).json({ error: "Архи сейчас занят. Попробуйте через несколько секунд." });
     if (err instanceof ReportPrivacyError) return res.status(err.status).json({ error: err.message });
     console.error("[REPORT] report generation failed");
     res.status(500).json({ error: "Ошибка сервера" });
@@ -326,6 +321,7 @@ app.post("/api/parent/child/:id/overall-analysis", requireAuth("parent"), async 
     }, reportInput, chatCreate);
     res.json({ analysis: response.content.find(b => b.type === "text")?.text ?? "" });
   } catch (err) {
+    if (err?.code === "AI_BUSY") return res.status(503).json({ error: "Архи сейчас занят. Попробуйте через несколько секунд." });
     if (err instanceof ReportPrivacyError) return res.status(err.status).json({ error: err.message });
     console.error("[REPORT] report generation failed");
     res.status(500).json({ error: "Ошибка сервера" });
@@ -359,6 +355,7 @@ app.post("/api/parent/session/:id/summary", requireAuth("parent"), async (req, r
     const summary = response.content.find(b => b.type === "text")?.text ?? "";
     res.json({ summary });
   } catch (err) {
+    if (err?.code === "AI_BUSY") return res.status(503).json({ error: "Архи сейчас занят. Попробуйте через несколько секунд." });
     if (err instanceof ReportPrivacyError) return res.status(err.status).json({ error: err.message });
     console.error("[REPORT] report generation failed");
     res.status(500).json({ error: "Ошибка сервера" });
@@ -754,6 +751,7 @@ app.post("/api/demo", async (req, res) => {
     res.json({ reply: text, eurekaReached });
   } catch (err) {
     console.error(err);
+    if (err?.code === "AI_BUSY") return res.status(503).json({ error: "ai_busy" });
     res.status(500).json({ error: "API error" });
   }
 });
@@ -846,6 +844,7 @@ app.post("/api/chat", requireAuth("child"), async (req, res) => {
     res.json({ reply: text, testPassed, levelPassed, taskDone, masteredConcepts, notebookAccepted, tokenBalance: newBalance, imageDescription });
   } catch (err) {
     console.error(err);
+    if (err?.code === "AI_BUSY") return res.status(503).json({ error: "ai_busy" });
     res.status(500).json({ error: "API error" });
   }
 });
