@@ -434,6 +434,7 @@ async function sendDemoMessage() {
     });
     if (!res.ok) {
       const error = await res.json().catch(() => ({}));
+      if (error.error === "ai_busy") throw new Error("Сейчас много вопросов. Подожди немного и отправь сообщение ещё раз.");
       throw new Error(error.error === "privacy_check_required"
         ? "Проверка безопасности не пройдена. Отправь сообщение ещё раз."
         : "Не удалось отправить сообщение. Попробуй позже.");
@@ -1869,6 +1870,7 @@ async function sendToAPI() {
     });
     if (!res.ok && res.status !== 402) {
       const error = await res.json().catch(() => ({}));
+      if (error.error === "ai_busy") throw new Error("Сейчас много вопросов. Подожди немного и отправь сообщение ещё раз.");
       throw new Error(error.error === "privacy_check_required"
         ? "Проверка безопасности не пройдена. Повтори сообщение."
         : "Не удалось отправить сообщение. Попробуй позже.");
