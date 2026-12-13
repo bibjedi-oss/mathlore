@@ -345,12 +345,15 @@ app.post("/api/parent/session/:id/summary", requireAuth("parent"), async (req, r
 
     const msgs = session.messages || [];
     if (msgs.length < 2) return res.json({ summary: "Диалог слишком короткий для анализа." });
+    if (msgs.filter(m => m?.role === "user" && typeof m.content === "string" && m.content.trim()).length < 2) {
+      return res.json({ summary: "Пока недостаточно ответов ученика, чтобы оценить понимание темы. Попросите его объяснить ход решения." });
+    }
 
     const reportInput = buildReportInput([session], { childName: session.children.name, messagesPerSession: msgs.length, period: "одно занятие" });
     const response = await checkedReport({
       model: currentModel,
       max_tokens: 400,
-      system: "Ты анализируешь диалог ученика с ИИ-репетитором по математике. Напиши краткий отчёт для родителя (4-5 предложений): понял ли ученик тему, где были трудности, насколько был вовлечён, что стоит повторить. Пиши тепло, без markdown."
+      system: "Ты анализируешь диалог ученика с ИИ-репетитором по математике. Не оценивай правильность ответов без явной проверки в диалоге. Не придумывай ошибки, трудности или уровень вовлечённости. Напиши краткий отчёт для родителя (4-5 предложений): понял ли ученик тему, где были трудности, насколько был вовлечён, что стоит повторить. Пиши тепло, без markdown."
     }, reportInput, chatCreate);
 
     const summary = response.content.find(b => b.type === "text")?.text ?? "";
