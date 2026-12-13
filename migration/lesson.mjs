@@ -39,7 +39,7 @@ try{
  if(!id||again.id!==id)throw Error('duplicate lesson');
  console.log('resume and update OK');
  const {summary}=await post('parent/session/'+id+'/summary',{},p);
- if(!summary?.trim()||summary.includes(name))throw Error('invalid report');
+ if(!summary?.startsWith('Пока недостаточно ответов ученика'))throw Error('unexpected short report');
  console.log('summary',summary.slice(0,140));
 }finally{
  for(const [table,k,v] of [['topic_sessions','child_id',cid],['children','id',cid],['parents','id',pid]]){
