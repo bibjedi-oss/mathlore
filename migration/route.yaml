@@ -1,0 +1,9 @@
+services:
+  preview:
+    volumes:
+      - ./Stagefile:/etc/caddy/Caddyfile:ro
+    networks: [app_net]
+networks:
+  app_net:
+    external: true
+    name: migration_outbound
