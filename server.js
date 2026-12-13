@@ -1,3 +1,4 @@
+import {adminLogin} from "./privacy/admin-login.mjs";
 import "dotenv/config";
 import { installPrivacyFilter } from "./privacy/render.mjs";
 import { buildReportInput, checkedReport, ReportPrivacyError } from "./privacy/report.mjs";
@@ -881,15 +882,9 @@ app.get("/", (req, res) => {
   }
 });
 
-app.post("/api/auth/admin-login", async (req, res) => {
-  const { email, password } = req.body;
-  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD)
-    return res.status(500).json({ error: "Админ не настроен" });
-  if (email !== process.env.ADMIN_EMAIL || password !== process.env.ADMIN_PASSWORD)
-    return res.status(401).json({ error: "Неверные данные" });
-  const token = jwt.sign({ role: "admin" }, JWT_SECRET, { expiresIn: "7d" });
-  res.json({ token });
-});
+app.post("/api/auth/admin-login", adminLogin(() =>
+  jwt.sign({role:"admin"}, JWT_SECRET, {expiresIn:"2h"})
+));
 
 app.get("/api/admin/users", requireAuth("admin"), async (req, res) => {
   try {
