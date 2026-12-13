@@ -1,0 +1,12 @@
+app.archimath.ru {
+    encode gzip
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy same-origin
+        -X-Powered-By
+    }
+    @private path /api/* /admin /admin.html /sw.js
+    header @private Cache-Control "no-store"
+    reverse_proxy app:3000
+}
+import /etc/caddy/archi-sites/*.caddy
