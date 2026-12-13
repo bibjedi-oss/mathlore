@@ -10,6 +10,14 @@ pw=$(openssl rand -hex 24)
 export PGRST_DB_URI="postgres://archi_authenticator:$pw@db:5432/mathlore"
 install -m 0444 ../server.js "$dir/server.js"
 export TEST_SERVER="$dir/server.js"
+scenario=lesson.mjs
+if [[ ${1:-} == load50 ]]; then
+ scenario=load50.mjs
+ openssl genpkey -algorithm ED25519 -out "$dir/key"
+ export LOAD_TEST_KEY=$(base64 -w0 "$dir/key")
+ export TEST_VERIFY=$(openssl pkey -in "$dir/key" -pubout -outform DER | base64 -w0)
+ unlink "$dir/key"
+fi
 cat > "$dir/test.yml" <<'EOF'
 services:
   app:
@@ -24,6 +32,9 @@ EOF
 teststack(){ docker compose -p "$project" -f compose.yml -f "$dir/test.yml" "$@"; }
 live(){ env -u POSTGRES_PASSWORD -u DB_API_JWT_SECRET -u PGRST_DB_URI docker compose -p migration -f compose.yml exec -T db "$@"; }
 digest(){ live psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d mathlore < compare.sql; }
+if [[ $scenario == load50.mjs ]]; then
+ printf '      FILTER_VERIFY_KEY: "%s"\n' "$TEST_VERIFY" >> "$dir/test.yml"
+fi
 before=$(digest)
 echo "before $before"
 finish(){
@@ -41,5 +52,5 @@ live pg_dump -U postgres -d mathlore --schema-only -n public -O | db
 echo 'ALTER TABLE public.topic_sessions DISABLE TRIGGER mathlore_pause_topic_session_writes;' | db
 teststack up -d --no-build db-api app
 sleep 12
-teststack exec -T app node --input-type=module < lesson.mjs
-echo 'LESSON OK'
+teststack exec -T -e LOAD_TEST_KEY app node --input-type=module < "$scenario"
+echo "$scenario OK"
