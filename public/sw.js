@@ -1,4 +1,4 @@
-const CACHE = "archimath-v13";
+const CACHE = "archimath-v14";
 const MEDIA = "/mathlore-assets/";
 
 const STATIC = [
@@ -6,7 +6,7 @@ const STATIC = [
   "/style.css?v=6",
   "/photo-upload.js?v=1",
   "/privacy-filter.js?v=4",
-  "/app.js?v=29",
+  "/app.js?v=30",
   "/curriculum.js?v=7",
   "/mathlore-assets/map.webp",
   "/bg-logic.jpg",

@@ -78,7 +78,7 @@
       </div>
       <div id="dashFeedbackPanel" class="dash-feedback-panel hidden">
         <div class="dash-feedback-title">Оставьте отзыв</div>
-        <textarea id="dashFeedbackText" class="dash-feedback-textarea" placeholder="Что нравится? Что мешает? Чего не хватает?"></textarea>
+        <textarea id="dashFeedbackText" maxlength="2000" class="dash-feedback-textarea" placeholder="Что нравится? Что мешает? Чего не хватает?"></textarea>
         <div class="dash-feedback-row">
           <button id="dashFeedbackSend" class="auth-btn" style="width:auto;padding:10px 24px">Отправить</button>
           <span id="dashFeedbackOk" class="dash-feedback-ok hidden">Спасибо!</span>
@@ -173,7 +173,7 @@
   <script src="photo-upload.js?v=1"></script>
   <script src="privacy-filter.js?v=4"></script>
   <script>document.getElementById("localAppLink").textContent=location.origin+"/app"</script>
-  <script src="app.js?v=29"></script>
+  <script src="app.js?v=30"></script>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js");

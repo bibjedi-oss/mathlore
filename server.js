@@ -9,7 +9,6 @@ import { createClient } from "@supabase/supabase-js";
 import { createPrivateDatabase } from "./privacy/ru-db.mjs";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
-import { Resend } from "resend";
 import { readFileSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
@@ -34,7 +33,6 @@ const supabase = createPrivateDatabase(createClient);
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET || Buffer.byteLength(JWT_SECRET) < 32) throw new Error("A strong JWT_SECRET is required");
-const APP_URL = process.env.APP_URL || "https://mathlore.ru";
 
 let currentModel = isRuModel(process.env.DEFAULT_MODEL) ? process.env.DEFAULT_MODEL : DEFAULT_RU_MODEL;
 function chatCreate(params) {
@@ -76,16 +74,6 @@ async function chatCreateWithRetry(params, retries = 2, delayMs = 1000) {
 const TOKEN_RATE = 200 / 300_000; // ₽ за 1 токен (300к ≈ 200₽)
 const TRIAL_TOKENS = 300_000; // ≈ 200₽ при старте
 
-const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
-
-async function sendEmail(to, subject, html) {
-  if (!resend) return;
-  try {
-    await resend.emails.send({ from: "ArchiMath <noreply@mathlore.ru>", to, subject, html });
-  } catch (err) {
-    console.error("Email send error:", err.message);
-  }
-}
 
 // ── Auth middleware ──────────────────────────────────────────────────────────
 
@@ -123,12 +111,6 @@ app.post("/api/auth/parent-register", async (req, res) => {
       throw error;
     }
     const token = jwt.sign({ role: "parent", id: data.id, email: data.email, name: data.name }, JWT_SECRET, { expiresIn: "30d" });
-    sendEmail(data.email, "Добро пожаловать в ArchiMath!", `
-      <h2>Добро пожаловать в ArchiMath! 🔭</h2>
-      <p>Ваш аккаунт создан.</p>
-      <p><b>Email:</b> ${data.email}</p>
-      <p>Войдите в кабинет и добавьте ученика: <a href="${APP_URL}">${APP_URL}</a></p>
-    `);
     res.json({ token, user: { id: data.id, email: data.email, name: data.name } });
   } catch (err) {
     console.error(err);
@@ -206,13 +188,7 @@ app.post("/api/parent/children", requireAuth("parent"), async (req, res) => {
       if (error.code === "23505") return res.status(409).json({ error: "Ученик с таким псевдонимом уже добавлен" });
       throw error;
     }
-    sendEmail(req.user.email, `Профиль ученика "${data.name}" создан`, `
-      <h2>Профиль ученика создан 🎉</h2>
-      <p><b>Псевдоним для входа:</b> ${data.name}</p>
-      <p><b>Пароль:</b> ${password}</p>
-      <p>Отправьте ученику эту ссылку для входа: <a href="${APP_URL}">${APP_URL}</a></p>
-    `);
-    res.json({ ...data, password });
+    res.json(data);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Ошибка сервера" });
@@ -1326,13 +1302,14 @@ app.post("/api/lead", async (req, res) => {
 
 app.post("/api/parent/feedback", requireAuth("parent"), async (req, res) => {
   const { text } = req.body;
-  if (!text || typeof text !== "string" || !text.trim())
-    return res.status(400).json({ error: "text required" });
+  if (!text || typeof text !== "string" || !text.trim() || text.trim().length > 2000)
+    return res.status(400).json({ error: "invalid text" });
   try {
-    await supabase.from("feedback").insert({
+    const { error } = await supabase.from("feedback").insert({
       parent_id: req.user.id,
-      price_opinion: text.trim().slice(0, 2000)
+      price_opinion: text.trim()
     });
+    if (error) return res.status(500).json({ error: "Ошибка сохранения" });
     res.json({ ok: true });
   } catch (err) {
     console.error(err);
@@ -1370,7 +1347,9 @@ function cleanForTTS(text) {
 
 app.post("/api/tts", async (req, res) => {
   const raw = req.body.text;
-  if (!raw) return res.status(400).json({ error: "text required" });
+  const messages = req.body.messages;
+  if (typeof raw !== "string" || !raw.trim() || [...raw].length > 200 ||
+      messages?.length !== 1 || !messages[0].content.includes(raw)) return res.status(400).json({ error: "text required" });
   const text = cleanForTTS(raw);
   const apiKey = process.env.YANDEX_API_KEY;
   const folderId = process.env.YANDEX_FOLDER_ID;
@@ -1383,8 +1362,7 @@ app.post("/api/tts", async (req, res) => {
       body: params.toString(),
     });
     if (!response.ok) {
-      const err = await response.text();
-      console.error("Yandex TTS error:", err);
+      console.error("Yandex TTS status:", response.status);
       return res.status(502).json({ error: "Yandex API error" });
     }
     res.setHeader("Content-Type", "audio/mpeg");
@@ -1393,7 +1371,6 @@ app.post("/api/tts", async (req, res) => {
       close() { res.end(); },
     }));
   } catch (err) {
-    console.error(err);
     res.status(500).json({ error: "TTS error" });
   }
 });

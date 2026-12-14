@@ -75,7 +75,7 @@ export function installPrivacyFilter(app, { identify = () => null } = {}) {
     res.json({ endpoint, expires, ticket, context });
   });
 
-  for (const path of ['/api/chat', '/api/demo', '/api/sessions', '/api/child/oge-diagnostic']) {
+  for (const path of ['/api/tts', '/api/chat', '/api/demo', '/api/sessions', '/api/child/oge-diagnostic']) {
     app.post(path, (req, res, next) => {
       if (!ready) return res.status(503).json({ error: 'privacy_filter_unavailable' });
 
