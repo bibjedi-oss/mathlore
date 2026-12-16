@@ -11,7 +11,7 @@ Use migration/db-roles.sql only against the NEW database after restore; set a st
 ## Remaining before deploying
 - Replace Supabase Storage URLs with local assets; copy all nine objects directly to the VPS, verify counts/checksums.
 - Bundle browser libraries, update Android server URL and rebuild APK; remove Google Drive link.
-- Replace Resend with Russian SMTP, verify the sender domain; disable credentials-in-email and third-party lead flows.
+- Configure Russian SMTP, verify the sender domain; disable credentials-in-email and third-party lead flows.
 - Configure the new service domain, update Yandex filter allowed origins and report requests, verify all routes.
 - Verify model quality/live API, privacy filter, accounts, tutor plans, exercises, 50 concurrent synthetic clients, and external network destinations.
 - Cut over DNS/links on REG.RU, then stop old Render/Supabase use only after verification. No old data deletion without explicit approval.
