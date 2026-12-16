@@ -19,7 +19,8 @@ const lessonControls = new Set([
 export async function screenMessage({ text = '', image }, { apiKey, iamToken, folderId, request = fetch }) {
   async function post(url, body) {
     if ((!apiKey && !iamToken) || !folderId) throw new Error('Missing Yandex credentials');
-    const response = await request(url, {
+    const send = () => request(url, {
+      redirect: 'error',
       method: 'POST',
       headers: {
         Authorization: iamToken ? 'Bearer ' + iamToken : 'Api-Key ' + apiKey,
@@ -30,7 +31,16 @@ export async function screenMessage({ text = '', image }, { apiKey, iamToken, fo
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(20000)
     });
-    if (!response.ok) throw new Error('Yandex HTTP ' + response.status);
+    let response = await send();
+    if (response.status === 429) {
+      await response.body?.cancel();
+      await new Promise(resolve=>setTimeout(resolve,1300));
+      response = await send();
+    }
+    if (!response.ok) {
+      console.warn('Screening provider status', url===endpoints.ocr?'ocr':'classify', response.status);
+      throw new Error('Yandex HTTP ' + response.status);
+    }
     return response.json();
   }
   if (typeof text !== 'string' || text.length > 8000) return { status: 'review' };

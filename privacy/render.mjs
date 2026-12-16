@@ -55,7 +55,8 @@ export function installPrivacyFilter(app, { identify = () => null } = {}) {
       return res.status(429).json({ error: 'privacy_filter_rate_limited' });
     }
 
-    const expires = Date.now() + minute;
+    // Leave margin below the verifier's 60s maximum for clock skew.
+    const expires = Date.now() + 45_000;
     const ticket = sign(
       null,
       Buffer.from(expires + ':' + digest),
@@ -74,7 +75,7 @@ export function installPrivacyFilter(app, { identify = () => null } = {}) {
     res.json({ endpoint, expires, ticket, context });
   });
 
-  for (const path of ['/api/chat', '/api/demo', '/api/sessions', '/api/child/oge-diagnostic']) {
+  for (const path of ['/api/tts', '/api/chat', '/api/demo', '/api/sessions', '/api/child/oge-diagnostic']) {
     app.post(path, (req, res, next) => {
       if (!ready) return res.status(503).json({ error: 'privacy_filter_unavailable' });
 

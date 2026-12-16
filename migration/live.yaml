@@ -1,0 +1,10 @@
+services:
+  preview:
+    volumes:
+      - ./Livefile:/etc/caddy/Caddyfile:ro
+      - /opt/archi-sites:/etc/caddy/archi-sites:ro
+    networks: [app_net]
+networks:
+  app_net:
+    external: true
+    name: migration_outbound

@@ -69,16 +69,15 @@ document.getElementById("welcomeModalBtn").addEventListener("click", () => {
   document.getElementById("welcomeModal").classList.add("hidden");
 });
 
-function showChildCredentials(name, password) {
+function showChildCredentials() {
   const apkUrl = window.location.origin + "/apk";
-  const tgText = `ArchiMath — профиль для ${name}\nПароль: ${password}\nСкачать приложение: ${apkUrl}`;
-  const tgLink = `https://t.me/share/url?url=${encodeURIComponent(apkUrl)}&text=${encodeURIComponent(`ArchiMath — профиль для ${name}\nПароль: ${password}`)}`;
+  const tgLink = `https://t.me/share/url?url=${encodeURIComponent(apkUrl)}`;
 
   document.getElementById("welcomeModalEmoji").textContent = "🎉";
   document.getElementById("welcomeModalText").innerHTML = `
     <div style="text-align:left;font-size:14px;line-height:1.7">
       <b>Профиль создан!</b><br>
-      Псевдоним: <b>${name}</b> · Пароль: <b>${password}</b><br><br>
+      Для входа нужны выбранные вами псевдоним и пароль.<br><br>
       Установите приложение на телефон ребёнка:
       <div style="text-align:center;margin:12px 0 4px">
         <img src="/qr.jpg" alt="QR для скачивания" style="width:140px;height:140px;border-radius:8px;border:2px solid rgba(255,208,128,0.3)" />
@@ -86,17 +85,17 @@ function showChildCredentials(name, password) {
       </div>
       <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
         <a href="${apkUrl}" class="auth-btn" style="text-align:center;text-decoration:none;display:block">📥 Скачать APK для Android</a>
-        <a href="${tgLink}" target="_blank" class="auth-btn auth-btn-secondary" style="text-align:center;text-decoration:none;display:block">✈️ Отправить ссылку в Telegram</a>
+        <a rel="noopener noreferrer" href="${tgLink}" target="_blank" class="auth-btn auth-btn-secondary" style="text-align:center;text-decoration:none;display:block">✈️ Отправить ссылку в Telegram</a>
         <button id="copyApkBtn" class="auth-btn auth-btn-secondary">📋 Скопировать ссылку</button>
         <button class="auth-btn auth-btn-secondary" onclick="document.getElementById('welcomeModal').classList.add('hidden');showIphoneModal()">🍎 Инструкция для iPhone</button>
       </div>
-      <small style="opacity:0.6;margin-top:10px;display:block">Данные для входа также отправлены на ваш email</small>
+      <small>Передайте данные для входа ученику лично.</small>
     </div>`;
   document.getElementById("welcomeModalBtn").textContent = "Готово";
   document.getElementById("welcomeModal").classList.remove("hidden");
 
   document.getElementById("copyApkBtn").addEventListener("click", () => {
-    navigator.clipboard.writeText(tgText).then(() => {
+    navigator.clipboard.writeText(apkUrl).then(() => {
       document.getElementById("copyApkBtn").textContent = "✓ Скопировано";
     });
   });
@@ -434,6 +433,7 @@ async function sendDemoMessage() {
     });
     if (!res.ok) {
       const error = await res.json().catch(() => ({}));
+      if (error.error === "ai_busy") throw new Error("Сейчас много вопросов. Подожди немного и отправь сообщение ещё раз.");
       throw new Error(error.error === "privacy_check_required"
         ? "Проверка безопасности не пройдена. Отправь сообщение ещё раз."
         : "Не удалось отправить сообщение. Попробуй позже.");
@@ -698,14 +698,27 @@ document.getElementById("dashFeedbackBtnMobile").addEventListener("click", () =>
   panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
 });
 
-document.getElementById("dashFeedbackSend").addEventListener("click", () => {
-  const text = document.getElementById("dashFeedbackText").value.trim();
-  if (!text) return;
-  const msg = encodeURIComponent("Отзыв об ArchiMath:\n" + text);
-  window.open("https://t.me/bibikin?text=" + msg, "_blank");
-  document.getElementById("dashFeedbackText").value = "";
-  document.getElementById("dashFeedbackOk").classList.remove("hidden");
-  setTimeout(() => document.getElementById("dashFeedbackOk").classList.add("hidden"), 3000);
+document.getElementById("dashFeedbackSend").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  const field = document.getElementById("dashFeedbackText");
+  const status = document.getElementById("dashFeedbackOk");
+  const text = field.value.trim();
+  if (!text || button.disabled) return;
+  button.disabled = true;
+  status.classList.add("hidden");
+  try {
+    const result = await fetch("/api/parent/feedback", {
+      method: "POST", headers: apiHeaders(), body: JSON.stringify({ text })
+    });
+    if (!result.ok || !(await result.json()).ok) throw new Error();
+    if (field.value.trim() === text) field.value = "";
+    status.textContent = "Спасибо! Отзыв сохранён.";
+  } catch {
+    status.textContent = "Не удалось сохранить отзыв. Попробуйте ещё раз.";
+  } finally {
+    button.disabled = false;
+    status.classList.remove("hidden");
+  }
 });
 
 async function renderDashboard() {
@@ -787,14 +800,12 @@ function showIphoneModal() {
 
 function showAndroidModal() {
   const apkUrl = window.location.origin + "/apk";
-  const gdriveUrl = "https://drive.google.com/uc?export=download&id=1SGOtm2ZrOH9SaW_RDhLlTp10TDVFTH3t";
   document.getElementById("welcomeModalEmoji").textContent = "🤖";
   document.getElementById("welcomeModalText").innerHTML = `
     <div style="text-align:left;font-size:14px;line-height:1.7">
       <b>Установка на Android</b><br><br>
       <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px">
         <a href="${apkUrl}" target="_blank" rel="noopener" class="auth-btn" style="text-align:center;text-decoration:none;display:block">📥 Скачать с Яндекс-диска</a>
-        <a href="${gdriveUrl}" target="_blank" rel="noopener" class="auth-btn" style="text-align:center;text-decoration:none;display:block">📥 Скачать с Google Drive</a>
         <a href="https://t.me/bibikin" target="_blank" rel="noopener" class="auth-btn auth-btn-secondary" style="text-align:center;text-decoration:none;display:block">✈️ Если не получается — напишите нам в Telegram</a>
       </div>
       <div style="font-size:12px;opacity:0.6;margin-top:12px;line-height:1.5">
@@ -824,7 +835,7 @@ function setupAddChildForm() {
       });
       const data = await res.json();
       if (!res.ok) { errEl.textContent = data.error || "Ошибка"; errEl.classList.remove("hidden"); btn.disabled = false; btn.textContent = "Добавить"; return; }
-      showChildCredentials(data.name, password);
+      showChildCredentials();
       renderDashboard();
     } catch {
       errEl.textContent = "Ошибка"; errEl.classList.remove("hidden"); btn.disabled = false; btn.textContent = "Добавить";
@@ -1012,7 +1023,7 @@ async function renderGradeSelect() {
   lobbyScreen.innerHTML = `
     <div class="grade-screen">
       <div class="grade-map-frame">
-        <img class="grade-map" src="/map.webp" alt="" />
+        <img class="grade-map" src="/mathlore-assets/map.webp" alt="" />
         <div class="grade-screen-title">
           <div class="grade-title-box">
             <p class="welcome-sub">Выбери раздел обучения</p>
@@ -1464,12 +1475,12 @@ async function renderSubjectSelect(gradeNum) {
   });
 }
 
-const MEDIA = "https://mklrocckfuoymqvunsmr.supabase.co/storage/v1/object/public/mathlore-assets/";
+const MEDIA = "/mathlore-assets/";
 const GRADE_BG = {
-  1: MEDIA + "bg-1.jpg",
-  2: MEDIA + "bg-2.jpg",
-  3: MEDIA + "bg-3.jpg",
-  4: MEDIA + "bg-4.jpg",
+  1: MEDIA + "bg-1.webp",
+  2: MEDIA + "bg-2.webp",
+  3: MEDIA + "bg-3.webp",
+  4: MEDIA + "bg-4.webp",
   7: MEDIA + "bg-7.jpg",
   8: MEDIA + "bg-8.jpg",
   9: MEDIA + "bg-9.jpg"
@@ -1743,9 +1754,10 @@ ttsToggle.addEventListener("click", () => {
   if (!ttsEnabled && currentAudio) { currentAudio.pause(); currentAudio = null; }
 });
 
-async function fetchAudio(text) {
+async function fetchAudio(text, approved) {
   try {
-    const res = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+    const res = await fetch("/api/tts", { method: "POST", headers: apiHeaders(),
+      body: JSON.stringify({ text, messages: [{ role: "assistant", content: approved.content, proof: approved.proof }] }) });
     if (!res.ok) return null;
     const blob = await res.blob();
     return URL.createObjectURL(blob);
@@ -1762,16 +1774,8 @@ function playAudio(url) {
   });
 }
 
-function splitIntoChunks(text, maxChars = 200) {
-  const sentences = text.match(/[^.!?]+[.!?]+/g) ?? [text];
-  const chunks = [];
-  let current = "";
-  for (const s of sentences) {
-    if (current.length + s.length > maxChars && current.length > 0) { chunks.push(current.trim()); current = s; }
-    else { current += " " + s; }
-  }
-  if (current.trim()) chunks.push(current.trim());
-  return chunks;
+function splitIntoChunks(text) {
+  return text.match(/[\s\S]{1,200}(?:\s+|$)|[\s\S]{1,200}/gu).map(s => s.trim()).filter(Boolean);
 }
 
 const ttsLoading = document.getElementById("ttsLoading");
@@ -1780,15 +1784,24 @@ async function speak(text) {
   if (!ttsEnabled) return;
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
   isSpeaking = true;
-  const chunks = splitIntoChunks(text, 200);
   ttsLoading.classList.remove("hidden");
-  let pendingFetch = fetchAudio(chunks[0]);
+  let approved;
+  try {
+    approved = await privacyFilter.check({ text });
+    if (!approved.content.trim() || !ttsEnabled) throw new Error();
+  } catch {
+    ttsLoading.classList.add("hidden");
+    isSpeaking = false;
+    return;
+  }
+  const chunks = splitIntoChunks(approved.content);
+  let pendingFetch = fetchAudio(chunks[0], approved);
   for (let i = 0; i < chunks.length; i++) {
     if (!ttsEnabled) break;
     const url = await pendingFetch;
     ttsLoading.classList.add("hidden");
     if (!url || !ttsEnabled) break;
-    pendingFetch = i + 1 < chunks.length ? fetchAudio(chunks[i + 1]) : null;
+    pendingFetch = i + 1 < chunks.length ? fetchAudio(chunks[i + 1], approved) : null;
     await playAudio(url);
   }
   ttsLoading.classList.add("hidden");
@@ -1871,6 +1884,7 @@ async function sendToAPI() {
     });
     if (!res.ok && res.status !== 402) {
       const error = await res.json().catch(() => ({}));
+      if (error.error === "ai_busy") throw new Error("Сейчас много вопросов. Подожди немного и отправь сообщение ещё раз.");
       throw new Error(error.error === "privacy_check_required"
         ? "Проверка безопасности не пройдена. Повтори сообщение."
         : "Не удалось отправить сообщение. Попробуй позже.");

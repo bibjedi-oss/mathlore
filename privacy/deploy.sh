@@ -30,7 +30,7 @@ yc serverless function version create --function-id "$id" --runtime nodejs22 --e
   --memory 256m --execution-timeout 60s --service-account-id "$sa" --source-path "$tmp/function.zip" \
   --environment "FILTER_TICKET_VERIFY_KEY=$ticket_public" \
   --environment "ARCHI_FILTER_FOLDER_ID=$folder" --environment "FILTER_SIGNING_KEY=$private" \
-  --environment 'FILTER_ORIGINS=https://mathlore.onrender.com;https://archimath.ru;https://www.archimath.ru;https://mathlore.ru;https://www.mathlore.ru' \
+  --environment "FILTER_ORIGINS=https://mathlore.onrender.com;https://archimath.ru;https://www.archimath.ru;https://mathlore.ru;https://www.mathlore.ru${FILTER_EXTRA_ORIGIN:+;$FILTER_EXTRA_ORIGIN}" \
   --format json > /dev/null
 if [[ "$created" == true ]]; then yc serverless function allow-unauthenticated-invoke "$id" >/dev/null; fi
 printf 'FILTER_URL=https://functions.yandexcloud.net/%s\nFILTER_VERIFY_KEY=%s\n' "$id" "$public"

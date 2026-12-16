@@ -1,13 +1,14 @@
+import {adminLogin} from "./privacy/admin-login.mjs";
 import "dotenv/config";
 import { installPrivacyFilter } from "./privacy/render.mjs";
 import { buildReportInput, checkedReport, ReportPrivacyError } from "./privacy/report.mjs";
 import { installPrivacyNotifications } from "./privacy/notifications.mjs";
 import express from "express";
-import Anthropic from "@anthropic-ai/sdk";
+import { createRuChat, RU_MODELS, DEFAULT_RU_MODEL, isRuModel } from "./privacy/ru-ai.mjs";
 import { createClient } from "@supabase/supabase-js";
+import { createPrivateDatabase } from "./privacy/ru-db.mjs";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
-import { Resend } from "resend";
 import { readFileSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
@@ -26,128 +27,16 @@ installPrivacyFilter(app, { identify: req => {
 } });
 app.use(express.static("public"));
 
-// Прямое подключение к Anthropic недоступно — модели Claude идут через
-// прокси Polza AI (тот же Anthropic-совместимый протокол, авторизация Bearer)
-const anthropic = new Anthropic({
-  baseURL: "https://polza.ai/api",
-  apiKey: null, // без этого SDK молча подхватывает старый ANTHROPIC_API_KEY из окружения и шлёт его вторым заголовком x-api-key
-  authToken: process.env.POLZA_API_KEY
-});
+const MODELS = RU_MODELS;
 
-// Kimi (Moonshot AI) отдаёт Anthropic-совместимый эндпоинт, поэтому используем тот же SDK
-const kimi = process.env.MOONSHOT_API_KEY
-  ? new Anthropic({ apiKey: process.env.MOONSHOT_API_KEY, baseURL: "https://api.moonshot.ai/anthropic" })
-  : null;
+const supabase = createPrivateDatabase(createClient);
 
-// Реестр моделей: какой клиент обслуживает каждую модель, и подпись для кабинета админа
-const MODELS = {
-  "claude-haiku-4-5-20251001": { client: anthropic, label: "Haiku 4.5 ⚡" },
-  "claude-sonnet-5":           { client: anthropic, label: "Sonnet 5" },
-  "claude-opus-5":             { client: anthropic, label: "Opus 5 ★" },
-  "claude-fable-5-1":          { client: anthropic, label: "Fable 5.1" },
-  "kimi-k2.6":                 { client: kimi, label: "Kimi K2.6" },
-  "kimi-k2.7-code":            { client: kimi, label: "Kimi K2.7 Code" },
-  "kimi-k3":                   { client: kimi, label: "Kimi K3" },
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET || Buffer.byteLength(JWT_SECRET) < 32) throw new Error("A strong JWT_SECRET is required");
 
-  // ChatGPT-модели идут через OpenAI-совместимый эндпоинт Polza: тот же ключ,
-  // другой протокол (см. openaiChatCreate). reasoning_effort: "none" — чтобы
-  // модель не тратила время и токены на рассуждения перед репликой ребёнку.
-  "openai/gpt-6-luna":    { kind: "openai", label: "GPT-6 Luna ⚡" },
-  "openai/gpt-6.1-terra": { kind: "openai", label: "GPT-6.1 Terra", reasoning_effort: "none" },
-  "openai/gpt-6.1-sol":   { kind: "openai", label: "GPT-6.1 Sol" },
-  "openai/gpt-6-astra":   { kind: "openai", label: "GPT-6 Astra ★" }
-};
-
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_KEY
-);
-
-const JWT_SECRET = process.env.JWT_SECRET || "change-me-in-production";
-const APP_URL = process.env.APP_URL || "https://mathlore.ru";
-
-let currentModel = process.env.DEFAULT_MODEL || "claude-opus-5";
-
-// Распознавание фото всегда идёт через эту модель, независимо от currentModel —
-// у Kimi нет/слабая поддержка изображений, а качество распознавания не должно
-// зависеть от того, какую модель выбрали для самого диалога
-const VISION_MODEL = "claude-sonnet-5";
-
-function getClient(model) {
-  const client = MODELS[model]?.client;
-  if (!client) throw new Error(`Нет доступного клиента для модели "${model}" (проверь MOONSHOT_API_KEY, если это модель Kimi)`);
-  return client;
-}
-
-// У моделей Kimi "мышление" включено по умолчанию и может съесть весь max_tokens
-// на рассуждения, не оставив места под сам ответ — отключаем его явно.
+let currentModel = isRuModel(process.env.DEFAULT_MODEL) ? process.env.DEFAULT_MODEL : DEFAULT_RU_MODEL;
 function chatCreate(params) {
-  const model = params.model || currentModel;
-  const meta = MODELS[model];
-  if (!meta) throw new Error(`Неизвестная модель "${model}" — добавь её в MODELS`);
-  if (meta.kind === "openai") {
-    return openaiChatCreate({ ...params, model, reasoning_effort: meta.reasoning_effort });
-  }
-  const extra = model.startsWith("kimi-") ? { thinking: { type: "disabled" } } : {};
-  return getClient(model).messages.create({ ...params, model, ...extra });
-}
-
-// ChatGPT-модели обслуживает OpenAI-совместимый эндпоинт того же прокси Polza —
-// протокол другой, поэтому SDK Anthropic сюда не подходит. Ответ приводим к форме
-// Anthropic (content/usage/stop_reason): остальной код её уже ожидает.
-const OPENAI_BASE_URL = "https://polza.ai/api/v1";
-
-function toOpenAIContent(content) {
-  if (typeof content === "string") return content;
-  return content.map(block => {
-    if (block.type === "text") return { type: "text", text: block.text };
-    if (block.type === "image") {
-      const { media_type, data } = block.source || {};
-      return { type: "image_url", image_url: { url: `data:${media_type};base64,${data}` } };
-    }
-    return null;
-  }).filter(Boolean);
-}
-
-async function openaiChatCreate({ model, system, messages, max_tokens, reasoning_effort }) {
-  const body = {
-    model,
-    max_tokens,
-    messages: [
-      ...(system ? [{ role: "system", content: system }] : []),
-      ...messages.map(m => ({ role: m.role, content: toOpenAIContent(m.content) }))
-    ]
-  };
-  if (reasoning_effort) body.reasoning_effort = reasoning_effort;
-
-  const res = await fetch(`${OPENAI_BASE_URL}/chat/completions`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${process.env.POLZA_API_KEY}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify(body)
-  });
-  if (!res.ok) {
-    const detail = (await res.text()).slice(0, 300);
-    throw new Error(`OpenAI-совместимый API ${res.status}: ${detail}`);
-  }
-
-  const data = await res.json();
-  const choice = data.choices?.[0];
-  const raw = choice?.message?.content;
-  const text = Array.isArray(raw)
-    ? raw.filter(p => p.type === "text").map(p => p.text).join("")
-    : (raw ?? "");
-
-  return {
-    content: [{ type: "text", text }],
-    usage: {
-      input_tokens: data.usage?.prompt_tokens ?? 0,
-      output_tokens: data.usage?.completion_tokens ?? 0
-    },
-    stop_reason: choice?.finish_reason ?? null
-  };
+  return createRuChat({ ...params, model: params.model || currentModel });
 }
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
@@ -157,31 +46,25 @@ function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 // "Что-то пошло не так", тихо пробуем ещё пару раз с паузой в 1 секунду.
 async function chatCreateWithRetry(params, retries = 2, delayMs = 1000) {
   let lastResponse = null;
-  let lastErr = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
-    try {
+    {
       const response = await chatCreate(params);
       const text = response.content.find(b => b.type === "text")?.text ?? "";
       if (text.trim()) return response;
       lastResponse = response;
-      lastErr = null;
       console.warn(`[RETRY ${attempt + 1}/${retries + 1}] пустой ответ модели`, {
         model: params.model, stop_reason: response.stop_reason, blocks: response.content?.map(b => b.type)
       });
-    } catch (err) {
-      lastErr = err;
-      console.warn(`[RETRY ${attempt + 1}/${retries + 1}] ошибка запроса:`, err.message);
     }
     if (attempt < retries) await sleep(delayMs);
   }
-  if (lastErr) throw lastErr;
   return lastResponse; // все попытки дали пустой текст — возвращаем как есть, дальше решит вызывающий код
 }
 
 (async () => {
   try {
     const { data } = await supabase.from("app_settings").select("value").eq("key", "chat_model").maybeSingle();
-    if (data?.value) currentModel = data.value;
+    if (isRuModel(data?.value)) currentModel = data.value;
   } catch (err) {
     console.error("Не удалось загрузить сохранённую модель из БД:", err);
   }
@@ -191,16 +74,6 @@ async function chatCreateWithRetry(params, retries = 2, delayMs = 1000) {
 const TOKEN_RATE = 200 / 300_000; // ₽ за 1 токен (300к ≈ 200₽)
 const TRIAL_TOKENS = 300_000; // ≈ 200₽ при старте
 
-const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
-
-async function sendEmail(to, subject, html) {
-  if (!resend) return;
-  try {
-    await resend.emails.send({ from: "ArchiMath <noreply@mathlore.ru>", to, subject, html });
-  } catch (err) {
-    console.error("Email send error:", err.message);
-  }
-}
 
 // ── Auth middleware ──────────────────────────────────────────────────────────
 
@@ -238,12 +111,6 @@ app.post("/api/auth/parent-register", async (req, res) => {
       throw error;
     }
     const token = jwt.sign({ role: "parent", id: data.id, email: data.email, name: data.name }, JWT_SECRET, { expiresIn: "30d" });
-    sendEmail(data.email, "Добро пожаловать в ArchiMath!", `
-      <h2>Добро пожаловать в ArchiMath! 🔭</h2>
-      <p>Ваш аккаунт создан.</p>
-      <p><b>Email:</b> ${data.email}</p>
-      <p>Войдите в кабинет и добавьте ученика: <a href="${APP_URL}">${APP_URL}</a></p>
-    `);
     res.json({ token, user: { id: data.id, email: data.email, name: data.name } });
   } catch (err) {
     console.error(err);
@@ -321,13 +188,7 @@ app.post("/api/parent/children", requireAuth("parent"), async (req, res) => {
       if (error.code === "23505") return res.status(409).json({ error: "Ученик с таким псевдонимом уже добавлен" });
       throw error;
     }
-    sendEmail(req.user.email, `Профиль ученика "${data.name}" создан`, `
-      <h2>Профиль ученика создан 🎉</h2>
-      <p><b>Псевдоним для входа:</b> ${data.name}</p>
-      <p><b>Пароль:</b> ${password}</p>
-      <p>Отправьте ученику эту ссылку для входа: <a href="${APP_URL}">${APP_URL}</a></p>
-    `);
-    res.json({ ...data, password });
+    res.json(data);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Ошибка сервера" });
@@ -408,6 +269,7 @@ app.post("/api/parent/child/:id/quarter-analysis", requireAuth("parent"), async 
     }, reportInput, chatCreate);
     res.json({ analysis: response.content.find(b => b.type === "text")?.text ?? "" });
   } catch (err) {
+    if (err?.code === "AI_BUSY") return res.status(503).json({ error: "Архи сейчас занят. Попробуйте через несколько секунд." });
     if (err instanceof ReportPrivacyError) return res.status(err.status).json({ error: err.message });
     console.error("[REPORT] report generation failed");
     res.status(500).json({ error: "Ошибка сервера" });
@@ -436,6 +298,7 @@ app.post("/api/parent/child/:id/overall-analysis", requireAuth("parent"), async 
     }, reportInput, chatCreate);
     res.json({ analysis: response.content.find(b => b.type === "text")?.text ?? "" });
   } catch (err) {
+    if (err?.code === "AI_BUSY") return res.status(503).json({ error: "Архи сейчас занят. Попробуйте через несколько секунд." });
     if (err instanceof ReportPrivacyError) return res.status(err.status).json({ error: err.message });
     console.error("[REPORT] report generation failed");
     res.status(500).json({ error: "Ошибка сервера" });
@@ -455,17 +318,21 @@ app.post("/api/parent/session/:id/summary", requireAuth("parent"), async (req, r
 
     const msgs = session.messages || [];
     if (msgs.length < 2) return res.json({ summary: "Диалог слишком короткий для анализа." });
+    if (msgs.filter(m => m?.role === "user" && typeof m.content === "string" && m.content.trim()).length < 2) {
+      return res.json({ summary: "Пока недостаточно ответов ученика, чтобы оценить понимание темы. Попросите его объяснить ход решения." });
+    }
 
     const reportInput = buildReportInput([session], { childName: session.children.name, messagesPerSession: msgs.length, period: "одно занятие" });
     const response = await checkedReport({
       model: currentModel,
       max_tokens: 400,
-      system: "Ты анализируешь диалог ученика с ИИ-репетитором по математике. Напиши краткий отчёт для родителя (4-5 предложений): понял ли ученик тему, где были трудности, насколько был вовлечён, что стоит повторить. Пиши тепло, без markdown."
+      system: "Ты анализируешь диалог ученика с ИИ-репетитором по математике. Не оценивай правильность ответов без явной проверки в диалоге. Не придумывай ошибки, трудности или уровень вовлечённости. Напиши краткий отчёт для родителя (4-5 предложений): понял ли ученик тему, где были трудности, насколько был вовлечён, что стоит повторить. Пиши тепло, без markdown."
     }, reportInput, chatCreate);
 
     const summary = response.content.find(b => b.type === "text")?.text ?? "";
     res.json({ summary });
   } catch (err) {
+    if (err?.code === "AI_BUSY") return res.status(503).json({ error: "Архи сейчас занят. Попробуйте через несколько секунд." });
     if (err instanceof ReportPrivacyError) return res.status(err.status).json({ error: err.message });
     console.error("[REPORT] report generation failed");
     res.status(500).json({ error: "Ошибка сервера" });
@@ -856,11 +723,12 @@ app.post("/api/demo", async (req, res) => {
     });
     let text = response.content.find(b => b.type === "text")?.text?.trim() ?? "";
     const eurekaReached = text.includes("[ЭВРИКА]");
-    console.log("[DEMO] eurekaReached:", eurekaReached, "| snippet:", text.slice(0, 80));
+    console.log("[DEMO] eurekaReached:", eurekaReached);
     text = text.replace(/\[ЭВРИКА\]/g, "").trim();
     res.json({ reply: text, eurekaReached });
   } catch (err) {
     console.error(err);
+    if (err?.code === "AI_BUSY") return res.status(503).json({ error: "ai_busy" });
     res.status(500).json({ error: "API error" });
   }
 });
@@ -947,13 +815,13 @@ app.post("/api/chat", requireAuth("child"), async (req, res) => {
         stop_reason: response.stop_reason,
         blocks: response.content?.map(b => b.type),
         rawTextLength: rawText.length,
-        rawTextPreview: rawText.slice(0, 300),
         usage: response.usage
       });
     }
     res.json({ reply: text, testPassed, levelPassed, taskDone, masteredConcepts, notebookAccepted, tokenBalance: newBalance, imageDescription });
   } catch (err) {
     console.error(err);
+    if (err?.code === "AI_BUSY") return res.status(503).json({ error: "ai_busy" });
     res.status(500).json({ error: "API error" });
   }
 });
@@ -990,15 +858,9 @@ app.get("/", (req, res) => {
   }
 });
 
-app.post("/api/auth/admin-login", async (req, res) => {
-  const { email, password } = req.body;
-  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD)
-    return res.status(500).json({ error: "Админ не настроен" });
-  if (email !== process.env.ADMIN_EMAIL || password !== process.env.ADMIN_PASSWORD)
-    return res.status(401).json({ error: "Неверные данные" });
-  const token = jwt.sign({ role: "admin" }, JWT_SECRET, { expiresIn: "7d" });
-  res.json({ token });
-});
+app.post("/api/auth/admin-login", adminLogin(() =>
+  jwt.sign({role:"admin"}, JWT_SECRET, {expiresIn:"2h"})
+));
 
 app.get("/api/admin/users", requireAuth("admin"), async (req, res) => {
   try {
@@ -1065,7 +927,7 @@ app.post("/api/admin/users/:id/notes", requireAuth("admin"), async (req, res) =>
 
 app.get("/api/admin/model", requireAuth("admin"), (req, res) => {
   const available = Object.entries(MODELS)
-    .filter(([, v]) => v.client || v.kind === "openai")
+    .filter(() => !!process.env.YANDEX_API_KEY && !!process.env.YANDEX_FOLDER_ID)
     .map(([id, v]) => ({ id, label: v.label }));
   res.json({ model: currentModel, available });
 });
@@ -1074,8 +936,7 @@ app.post("/api/admin/model", requireAuth("admin"), async (req, res) => {
   const ALLOWED = Object.keys(MODELS);
   const { model } = req.body;
   if (!ALLOWED.includes(model)) return res.status(400).json({ error: "Недопустимая модель" });
-  const meta = MODELS[model];
-  if (!meta.client && meta.kind !== "openai") return res.status(400).json({ error: "Для этой модели не настроен ключ провайдера (MOONSHOT_API_KEY)" });
+  if (!process.env.YANDEX_API_KEY || !process.env.YANDEX_FOLDER_ID) return res.status(503).json({ error: "Не настроен российский ИИ-провайдер" });
   currentModel = model;
   console.log("[ADMIN] Model switched to:", currentModel);
   try {
@@ -1441,13 +1302,14 @@ app.post("/api/lead", async (req, res) => {
 
 app.post("/api/parent/feedback", requireAuth("parent"), async (req, res) => {
   const { text } = req.body;
-  if (!text || typeof text !== "string" || !text.trim())
-    return res.status(400).json({ error: "text required" });
+  if (!text || typeof text !== "string" || !text.trim() || text.trim().length > 2000)
+    return res.status(400).json({ error: "invalid text" });
   try {
-    await supabase.from("feedback").insert({
+    const { error } = await supabase.from("feedback").insert({
       parent_id: req.user.id,
-      price_opinion: text.trim().slice(0, 2000)
+      price_opinion: text.trim()
     });
+    if (error) return res.status(500).json({ error: "Ошибка сохранения" });
     res.json({ ok: true });
   } catch (err) {
     console.error(err);
@@ -1485,7 +1347,9 @@ function cleanForTTS(text) {
 
 app.post("/api/tts", async (req, res) => {
   const raw = req.body.text;
-  if (!raw) return res.status(400).json({ error: "text required" });
+  const messages = req.body.messages;
+  if (typeof raw !== "string" || !raw.trim() || [...raw].length > 200 ||
+      messages?.length !== 1 || !messages[0].content.includes(raw)) return res.status(400).json({ error: "text required" });
   const text = cleanForTTS(raw);
   const apiKey = process.env.YANDEX_API_KEY;
   const folderId = process.env.YANDEX_FOLDER_ID;
@@ -1498,8 +1362,7 @@ app.post("/api/tts", async (req, res) => {
       body: params.toString(),
     });
     if (!response.ok) {
-      const err = await response.text();
-      console.error("Yandex TTS error:", err);
+      console.error("Yandex TTS status:", response.status);
       return res.status(502).json({ error: "Yandex API error" });
     }
     res.setHeader("Content-Type", "audio/mpeg");
@@ -1508,7 +1371,6 @@ app.post("/api/tts", async (req, res) => {
       close() { res.end(); },
     }));
   } catch (err) {
-    console.error(err);
     res.status(500).json({ error: "TTS error" });
   }
 });
@@ -1550,5 +1412,5 @@ async function seedTasks() {
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, async () => {
   console.log(`MathLore: http://localhost:${PORT}`);
-  await seedTasks();
+  if (process.env.SEED_TASKS === "true") await seedTasks();
 });

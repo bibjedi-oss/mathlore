@@ -58,7 +58,7 @@ export async function handler(event, context) {
     });
     if (result.status !== 'allowed') {
       const incident = makeIncident(input, result, message.image ? 'image' : 'text', signingKey);
-      await forwardIncident(incident);
+      if (env.FORWARD_REG_INCIDENTS === 'true') await forwardIncident(incident);
       return reply(422, { status: result.status, incident });
     }
     return reply(200, {text: result.text, proof: signBytes(null, Buffer.from(result.text), createPrivateKey({key:Buffer.from(signingKey,'base64'),format:'der',type:'pkcs8'})).toString('base64url')});

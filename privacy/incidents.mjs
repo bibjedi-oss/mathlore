@@ -58,7 +58,7 @@ export function verifyIncident(receipt, publicKeyBase64, now = Date.now()) {
 
 export async function forwardIncident(receipt, request = fetch) {
   try {
-    const response = await request('https://mathlore.onrender.com/api/privacy-events', {
+    const response = await request('https://app.archimath.ru/api/privacy-events', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(receipt), redirect: 'error', signal: AbortSignal.timeout(8000)
     });
