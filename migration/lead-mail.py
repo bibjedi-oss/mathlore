@@ -32,7 +32,7 @@ def deliver(cfg, test=False):
         s.close()
 
 def docker(*args, data=None):
-    return subprocess.check_output(['docker','compose','exec','-T','archi-landing',*args],cwd=base,input=data)
+    return subprocess.check_output(['docker','compose','exec','-T',*args[:2],'archi-landing',*args[2:]],cwd=base,input=data)
 
 def setup(recipient):
     if not re.fullmatch('[a-z0-9.-]+',recipient): sys.exit('Invalid recipient')
@@ -42,10 +42,10 @@ def setup(recipient):
     anchor = '$notified = false;'
     if src.count(anchor)!=1 or 'pleads();' not in src: sys.exit('Check handler')
     updated = src if hook in src else src.replace(anchor,hook+anchor)
-    docker('php','-l',data=updated.encode())
+    docker('--user','www-data','php','-l',data=updated.encode())
     if not queue.exists():
         queue.mkdir(mode=0o700)
-        os.chown(queue,int(docker('id','-u','www-data')), -1)
+        os.chown(queue,int(docker('--user','www-data','id','-u','www-data')), -1)
     if queue.is_symlink(): sys.exit('Invalid queue')
     docker('--user','www-data','php','-r',"if(!is_writable('/var/archi-private-leads/mail-queue'))exit(1);")
     addr = recipient+'@yandex.ru'
