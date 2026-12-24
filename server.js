@@ -1,3 +1,4 @@
+import { CLAUDE, DEFAULT_CLAUDE, claudeLesson, polzaReady } from "./privacy/lesson.mjs";
 import {randomUUID, verify, createPublicKey} from "node:crypto";
 import {adminLogin} from "./privacy/admin-login.mjs";
 import "dotenv/config";
@@ -28,7 +29,11 @@ installPrivacyFilter(app, { identify: req => {
 } });
 app.use(express.static("public"));
 
-const MODELS = RU_MODELS;
+const MODELS = { ...RU_MODELS, ...CLAUDE };
+function availableModel(id) {
+  return Object.hasOwn(CLAUDE, id) ? polzaReady() :
+    isRuModel(id) && !!process.env.YANDEX_API_KEY && !!process.env.YANDEX_FOLDER_ID;
+}
 
 const supabase = createPrivateDatabase(createClient);
 
@@ -62,10 +67,16 @@ async function chatCreateWithRetry(params, retries = 2, delayMs = 1000) {
   return lastResponse; // все попытки дали пустой текст — возвращаем как есть, дальше решит вызывающий код
 }
 
-(async () => {
+let lessonModel;
+const modelsLoaded = (async () => {
   try {
     const { data } = await supabase.from("app_settings").select("value").eq("key", "chat_model").maybeSingle();
     if (isRuModel(data?.value)) currentModel = data.value;
+    const saved = await supabase.from("app_settings").select("value").eq("key", "lesson_model").maybeSingle();
+    if (saved.error) throw saved.error;
+    const id = saved.data?.value;
+    lessonModel = typeof id === "string" && Object.hasOwn(MODELS, id)
+      ? id : polzaReady() ? DEFAULT_CLAUDE : currentModel;
   } catch (err) {
     console.error("Не удалось загрузить сохранённую модель из БД:", err);
   }
@@ -810,8 +821,12 @@ app.post("/api/chat", requireAuth("child"), async (req, res) => {
     const effectiveMessages = messages;
     const hasVerifiedImage = req.body.hasVerifiedImage === true;
 
-    const response = await chatCreateWithRetry({
-      model: currentModel,
+    await modelsLoaded;
+    const model = lessonModel;
+    if (!model || !availableModel(model)) return res.status(503).json({ error: "lesson_model_unavailable" });
+    const runLesson = isRuModel(model) ? chatCreateWithRetry : claudeLesson;
+    const response = await runLesson({
+      model,
       max_tokens: 1024,
       system: buildSystemPrompt(topic || "математика", phase || "theory", courseLevel, !!noTextbook, Array.isArray(tasks) ? tasks : [], Array.isArray(concepts) ? concepts : [], Array.isArray(theoryImages) ? theoryImages : [], !!notebookRequested, !!isLastTask)+guidance,
       messages: effectiveMessages,
@@ -837,7 +852,7 @@ app.post("/api/chat", requireAuth("child"), async (req, res) => {
     if (isFiction) text = "(Выдуманная история, но она хорошо объясняет тему)\n\n" + text;
     if (!text) {
       console.warn("[EMPTY REPLY]", {
-        model: currentModel, phase, topic,
+        model,
         stop_reason: response.stop_reason,
         blocks: response.content?.map(b => b.type),
         rawTextLength: rawText.length,
@@ -846,7 +861,9 @@ app.post("/api/chat", requireAuth("child"), async (req, res) => {
     }
     res.json({ reply: text, testPassed, levelPassed, taskDone, masteredConcepts, notebookAccepted, tokenBalance: newBalance, imageDescription });
   } catch (err) {
-    console.error(err);
+    if (err instanceof ReportPrivacyError)
+      return res.status(err.status).json({ error: err.status === 422 ? "privacy_check_required" : "privacy_filter_unavailable" });
+    console.error("[LESSON] Request failed");
     if (err?.code === "AI_BUSY") return res.status(503).json({ error: "ai_busy" });
     res.status(500).json({ error: "API error" });
   }
@@ -951,26 +968,29 @@ app.post("/api/admin/users/:id/notes", requireAuth("admin"), async (req, res) =>
   }
 });
 
-app.get("/api/admin/model", requireAuth("admin"), (req, res) => {
-  const available = Object.entries(MODELS)
-    .filter(() => !!process.env.YANDEX_API_KEY && !!process.env.YANDEX_FOLDER_ID)
+app.get("/api/admin/model", requireAuth("admin"), async (req, res) => {
+  await modelsLoaded;
+  const available = Object.entries(MODELS).filter(([id]) => availableModel(id))
     .map(([id, v]) => ({ id, label: v.label }));
-  res.json({ model: currentModel, available });
+  res.json({ model: lessonModel, available, polzaReady: polzaReady() });
 });
 
 app.post("/api/admin/model", requireAuth("admin"), async (req, res) => {
-  const ALLOWED = Object.keys(MODELS);
+  await modelsLoaded;
   const { model } = req.body;
-  if (!ALLOWED.includes(model)) return res.status(400).json({ error: "Недопустимая модель" });
-  if (!process.env.YANDEX_API_KEY || !process.env.YANDEX_FOLDER_ID) return res.status(503).json({ error: "Не настроен российский ИИ-провайдер" });
-  currentModel = model;
-  console.log("[ADMIN] Model switched to:", currentModel);
+  if (typeof model !== "string" || !Object.hasOwn(MODELS, model))
+    return res.status(400).json({ error: "Недопустимая модель" });
+  if (!availableModel(model)) return res.status(503).json({ error: "Провайдер не настроен" });
   try {
-    await supabase.from("app_settings").upsert({ key: "chat_model", value: model, updated_at: new Date().toISOString() });
-  } catch (err) {
-    console.error("Не удалось сохранить выбор модели в БД:", err);
+    const { error } = await supabase.from("app_settings").upsert({
+      key: "lesson_model", value: model, updated_at: new Date().toISOString()
+    });
+    if (error) throw error;
+    lessonModel = model;
+    res.json({ ok: true, model });
+  } catch {
+    res.status(503).json({ error: "Не удалось сохранить модель урока" });
   }
-  res.json({ ok: true, model: currentModel });
 });
 
 // ── Tutor auth ───────────────────────────────────────────────────────────────
