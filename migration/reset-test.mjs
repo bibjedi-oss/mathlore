@@ -1,0 +1,12 @@
+import {randomBytes} from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import {createPrivateDatabase} from './privacy/ru-db.mjs';
+import {createClient} from '@supabase/supabase-js';
+const db=createPrivateDatabase(createClient);
+const email=process.argv[2];if(!/^tutor-[a-f0-9]{8}@example\.invalid$/.test(email))throw Error('Test only');
+const {data:t}=await db.from('tutors').select('id,name').eq('email',email).single();
+if(!t || t.name!=='Тестовый репетитор') throw Error('Test profile not found');
+const password=randomBytes(12).toString('hex').match(/..../g).join('-');
+const {data}=await db.from('tutors').update({password_hash:await bcrypt.hash(password,10)}).eq('id',t.id).eq('email',email).select('email').single();
+if(!data)throw Error('No update');
+console.log(data.email,password);
