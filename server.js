@@ -1202,8 +1202,8 @@ function readMaterial(fields) {
   const key = createPublicKey({key:Buffer.from(process.env.FILTER_VERIFY_KEY,"base64"),format:"der",type:"spki"});
   const values = [];
   for (const [i,f] of fields.entries()) {
-    if (typeof f?.content !== "string" || !f.content.trim() || f.content.length > [100,1200,1800,4000][i]
-      || /[<>]/.test(f.content) && i === 0 || !/^[\w-]{86}$/.test(f.proof)
+    if (typeof f?.proof !== "string" || typeof f?.content !== "string" || !f.content.trim() || f.content.length > [100,1200,1800,4000][i]
+      || /[<>]/.test(f.content) && i === 0 || /<\s*\/?[a-z][^>]*>|\[img:|[\u0000]/i.test(f.content) || !/^[\w-]{86}$/.test(f.proof)
       || !verify(null,Buffer.from(f.content),key,Buffer.from(f.proof,"base64url"))) return null;
     values.push(f.content.trim());
   }
