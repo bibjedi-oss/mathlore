@@ -154,7 +154,13 @@
       .main { flex-direction: column; }
       .sidebar { width: 100%; border-right: none; border-bottom: 1px solid #e8e0d5; }
     }
-  </style>
+  .builder{margin:16px 0;border:1px solid #8885;border-radius:14px;padding:16px}
+.builder summary{cursor:pointer;font-weight:700;color:inherit}
+.builder form,.builder label{display:grid;gap:8px;min-width:0}
+.builder form{gap:16px;margin-top:16px}
+.builder input,.builder textarea{width:100%;box-sizing:border-box;font:inherit;border:1px solid #8888;color:inherit;background:#8881;border-radius:9px;padding:12px;resize:vertical}
+.builder small{opacity:.8;line-height:1.55}.builder button{justify-self:start}
+</style>
 </head>
 <body>
 
@@ -237,6 +243,7 @@
   </div>
 </div>
 
+<script src="/privacy-filter.js"></script>
 <script src="curriculum.js?v=7"></script>
 <script>
   let token = localStorage.getItem("tutor_token");
@@ -400,6 +407,17 @@
           <input class="plan-date-input" type="date" id="planDeadline" />
           <button class="plan-add-btn" onclick="addPlanItem()">+ В план</button>
         </div>
+        <details class="builder"><summary>＋ Создать занятие</summary>
+          <form onsubmit="assignLesson(event,this)" data-child="${child.id}">
+            <small>Все поля обязательны. Используйте вымышленные условия без личных данных. Материалы пройдут проверку перед отправкой.</small>
+            <label>Тема занятия<input name="subject" required maxlength="100" placeholder="Например, сложение дробей"></label>
+            <label>Ключевые концепты теории<textarea name="ideas" required maxlength="1200" rows="3" placeholder="Общий знаменатель&#10;Равные дроби"></textarea><small>Каждое понятие с новой строки</small></label>
+            <label>Первая задача для совместного разбора<textarea name="example" required maxlength="1800" rows="3" placeholder="Как сложить 1/2 и 1/3?"></textarea></label>
+            <label>Домашние задания после теории<textarea name="homework" required maxlength="4000" rows="4" placeholder="Вычисли 1/3 + 1/4&#10;Вычисли 2/5 + 1/2"></textarea><small>Одна задача на строку, в порядке решения</small></label>
+            <label>Срок выполнения<input type="date" name="due" required></label>
+            <button type="submit" class="plan-add-btn">Назначить занятие</button><output role="status"></output>
+          </form>
+        </details>
         <div class="plan-list" id="planList">${planItemsHtml}</div>
       </div>
     `;
@@ -448,6 +466,26 @@
     return opts.join("");
   }
 
+  async function assignLesson(event,form){
+    event.preventDefault();
+    const id=form.dataset.child, button=form.querySelector("button"), out=form.querySelector("output");
+    if(button.disabled || id!==String(activeChild.id)) return;
+    const values=new FormData(form);
+    const texts=["subject","ideas","example","homework"].map(k=>values.get(k).trim());
+    if(texts.some(x=>!x)) {out.textContent="Заполните все поля";return;}
+    button.disabled=true;
+    out.textContent="Проверяем материалы…";
+    try{
+      const fields=await Promise.all(texts.map(text=>privacyFilter.check({text})));
+      if(!form.isConnected || id!==String(activeChild.id)) return;
+      if(fields.some((f,i)=>f.content.trim()!==texts[i])){out.textContent="Фильтр изменил текст. Уберите личные данные и повторите.";return;}
+      const r=await api("/api/tutor/children/"+id+"/plan",{method:"POST",body:JSON.stringify({fields,deadline:values.get("due")})});
+      if(!r.ok){out.textContent=(await r.json()).error||"Не удалось сохранить занятие";return;}
+      form.reset();out.textContent="Занятие назначено";
+      if(id===String(activeChild.id)) await renderChildContent();
+    }catch{out.textContent="Проверьте текст и подключение. Перед повтором сверьтесь с планом.";}
+    finally{button.disabled=false;}
+  }
   async function addPlanItem() {
     const sel = document.getElementById("planTopicSelect");
     const topic_id = sel.value;
