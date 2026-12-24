@@ -28,7 +28,7 @@
 
         <!-- Ребёнок (по умолчанию) -->
         <div id="childAuthPanel" class="auth-panel">
-          <input id="childName" class="auth-input" type="text" placeholder="Псевдоним для входа" autocomplete="username" />
+          <input id="childName" class="auth-input" type="text" placeholder="Логин" autocomplete="username" />
           <input id="childPassword" class="auth-input" type="password" placeholder="Пароль" autocomplete="current-password" />
           <div id="childAuthError" class="auth-error hidden"></div>
           <button id="childAuthBtn" class="auth-btn">Войти</button>
@@ -173,7 +173,7 @@
   <script src="photo-upload.js?v=1"></script>
   <script src="privacy-filter.js?v=5"></script>
   <script>document.getElementById("localAppLink").textContent=location.origin+"/app"</script>
-  <script src="app.js?v=30"></script>
+  <script src="app.js?v=31"></script>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js");

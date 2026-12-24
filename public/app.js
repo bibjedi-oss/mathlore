@@ -50,13 +50,9 @@ let isRecording = false;
 let transcript = "";
 let currentUser = null; // { role, id, name, ... }
 let authToken = null;
-let selectedGrade = null;
-let selectedSubject = null;
-let selectedSpecialCourse = null;
+let selectedGrade = 7;
 let _lobbyOpenChapters = new Set();
 let _lobbyOpenThemes = new Set();
-let ogeWeakTopics = null;
-let releaseOgePhotos = () => {};
 
 // ── Welcome modal ─────────────────────────────────────────────────────────────
 function showWelcomeModal(emoji, text, btnText) {
@@ -200,7 +196,6 @@ async function saveSession(phase) {
 
 // ── Screen routing ─────────────────────────────────────────────────────────────
 function hideAll() {
-  releaseOgePhotos();
   authScreen.classList.add("hidden");
   dashboardScreen.classList.add("hidden");
   mainHeader.classList.add("hidden");
@@ -223,7 +218,7 @@ function showDashboard() {
 function showLobby() {
   hideAll();
   isReplayMode = false;
-  mainHeader.classList.remove("hidden");
+  mainHeader.classList.add("hidden");
   backBtn.classList.add("hidden");
   doneBtn.classList.add("hidden");
   headerCredits.classList.add("hidden");
@@ -548,8 +543,6 @@ let parentMode = "login";
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 (function init() {
-  if (window.location.pathname === "/logic") { selectedSpecialCourse = "logic"; }
-  if (window.location.pathname === "/9") { selectedGrade = 9; }
 
   if (window.location.hash === "#demo") { showAuth(); return; }
 
@@ -651,11 +644,6 @@ document.getElementById("childAuthBtn").addEventListener("click", async () => {
     saveToken(data.token);
     currentUser = parseToken(data.token);
     showLobby();
-    const welcomeKey = `mathlore_welcomed_${currentUser?.id}`;
-    if (!localStorage.getItem(welcomeKey)) {
-      localStorage.setItem(welcomeKey, "1");
-      showWelcomeModal("🔭", "Привет! Я Архи — твой гид по математике. Здесь ты выбираешь тему, а я рассказываю историю о том, как её открыли — в Древней Греции, Средневековье или на заводе сто лет назад. Потом решаем задачи вместе. Поехали!", "Поехали!");
-    }
   } catch {
     errEl.textContent = "Нет связи с сервером"; errEl.classList.remove("hidden");
   }
@@ -663,6 +651,7 @@ document.getElementById("childAuthBtn").addEventListener("click", async () => {
 
 logoutBtn.addEventListener("click", () => {
   if (!confirm("Выйти из профиля?")) return;
+  _lobbyOpenChapters.clear(); _lobbyOpenThemes.clear();
   clearToken(); currentUser = null; showAuth();
 });
 
@@ -977,23 +966,8 @@ async function loadChildProgress(childId, childName) {
 }
 
 // ── Lobby ─────────────────────────────────────────────────────────────────────
-function renderLobby() {
-  if (selectedSpecialCourse) renderSpecialCourseTopics(selectedSpecialCourse);
-  else if (!selectedGrade) { selectedGrade = 7; renderSubjectSelect(7); }
-  else if (!selectedSubject) renderSubjectSelect(selectedGrade);
-  else renderTopicLobby(selectedGrade, selectedSubject);
-}
-
-function isGradeUnlocked(gradeNum) {
-  return curriculum.some(g => g.grade === gradeNum && !g.locked);
-}
-
-function isThemeUnlocked(gradeNum) {
-  return curriculum.some(g => g.grade === gradeNum && !g.locked);
-}
-
 function isTopicUnlocked(topics, topicIndex, progress, gradeNum) {
-  if (gradeNum !== undefined && gradeNum === selectedGrade) return true;
+  if (gradeNum !== undefined) return true;
   const topic = topics[topicIndex];
   if (topicIndex === 0) {
     if (!topic.requires || topic.requires.length === 0) return true;
@@ -1001,480 +975,6 @@ function isTopicUnlocked(topics, topicIndex, progress, gradeNum) {
   }
   return progress.completed.has(topics[topicIndex - 1].id);
 }
-
-const ROAD_POS = [
-  [49, 92], // 1
-  [51, 86], // 2
-  [60, 79], // 3
-  [53, 72], // 4
-  [64, 65], // 5
-  [50, 58], // 6
-  [47, 51], // 7
-  [46, 43], // 8
-  [45, 36], // 9
-  [70, 27], // 10
-  [40, 19], // 11
-];
-
-async function renderGradeSelect() {
-  appDiv.classList.add("fullscreen-map");
-  const progress = await getProgress();
-
-  lobbyScreen.innerHTML = `
-    <div class="grade-screen">
-      <div class="grade-map-frame">
-        <img class="grade-map" src="/mathlore-assets/map.webp" alt="" />
-        <div class="grade-screen-title">
-          <div class="grade-title-box">
-            <p class="welcome-sub">Выбери раздел обучения</p>
-          </div>
-        </div>
-        ${curriculum.map((g, i) => {
-          const [l, t] = ROAD_POS[i] ?? [50, 50];
-          const permanentlyLocked = g.locked === true;
-          const unlocked = !permanentlyLocked && isGradeUnlocked(g.grade);
-          const subjects = g.subjects ?? [];
-          const allDone = !permanentlyLocked && subjects.length > 0 && subjects.every(s => s.chapters.every(c => c.topics.every(t => progress.completed.has(t.id))));
-          const cls = !unlocked ? "grade-btn locked" : allDone ? "grade-btn done" : "grade-btn";
-          const label = !unlocked ? "🔒" : allDone ? "✓" : g.grade;
-          return `<button class="${cls}" data-grade="${g.grade}" style="left:${l}%;top:${t}%" ${!unlocked ? "disabled" : ""}>${label}</button>`;
-        }).join("")}
-        ${specialCourses.map(sc => {
-          const [l, t] = sc.mapPos;
-          const logicDone = specialCourses.find(c => c.id === "logic")?.chapters.every(c => c.topics.every(tp => progress.completed.has(tp.id))) ?? true;
-          const locked = sc.id === "triz" && !logicDone;
-          const allDone = !locked && sc.chapters.every(c => c.topics.every(tp => progress.completed.has(tp.id)));
-          const cls = locked ? "grade-btn special locked" : allDone ? "grade-btn special done" : "grade-btn special";
-          const lbl = locked ? "🔒" : allDone ? "✓" : sc.btnIcon;
-          return `<button class="${cls}" data-special-id="${sc.id}" style="left:${l}%;top:${t}%" ${locked ? "disabled" : ""}>${lbl}</button>`;
-        }).join("")}
-      </div>
-      ${currentUser ? `
-      <div class="oge-lobby-card" id="ogeLobbyCard">
-        <div class="oge-lobby-card-inner">
-          <div class="oge-lobby-emoji">📝</div>
-          <div class="oge-lobby-info">
-            <div class="oge-lobby-title">Подготовка к ОГЭ</div>
-          </div>
-          <button class="oge-lobby-btn" id="ogeLobbyBtn">${ogeWeakTopics ? "К плану →" : "Начать →"}</button>
-        </div>
-      </div>` : ""}
-    </div>`;
-  lobbyScreen.querySelectorAll(".grade-btn:not(.locked):not(.special)").forEach(btn => {
-    btn.addEventListener("click", () => { selectedGrade = parseInt(btn.dataset.grade); selectedSubject = null; renderSubjectSelect(selectedGrade); });
-  });
-  lobbyScreen.querySelectorAll(".grade-btn.special").forEach(btn => {
-    btn.addEventListener("click", () => { selectedSpecialCourse = btn.dataset.specialId; renderSpecialCourseTopics(selectedSpecialCourse); });
-  });
-  const ogeLobbyBtn = document.getElementById("ogeLobbyBtn");
-  if (ogeLobbyBtn) {
-    ogeLobbyBtn.addEventListener("click", () => {
-      if (ogeWeakTopics) renderOgePrepScreen();
-      else renderOgeSetup();
-    });
-  }
-}
-
-async function renderOgeSetup() {
-  releaseOgePhotos();
-  appDiv.classList.add("fullscreen-map");
-  let uploadedFiles = [];
-  let previewUrls = [];
-  let disposed = false;
-  releaseOgePhotos = () => {
-    disposed = true;
-    previewUrls.forEach(url => URL.revokeObjectURL(url));
-    previewUrls = []; uploadedFiles = [];
-  };
-
-  lobbyScreen.innerHTML = `
-    <div class="oge-setup-screen">
-      <div class="oge-setup-header">
-        <button class="cave-back-btn" id="ogeBackBtn">← Назад</button>
-        <div class="oge-setup-title">Диагностика ОГЭ</div>
-      </div>
-      <div class="oge-setup-body">
-        <div class="oge-setup-step">
-          <div class="oge-step-num">1</div>
-          <div class="oge-step-text">
-            <b>Найди и реши вариант ОГЭ</b><br>
-            Демо-варианты есть на сайте ФИПИ.<br>
-            <a href="https://fipi.ru/oge" target="_blank" class="oge-fipi-link">Открыть ФИПИ →</a>
-          </div>
-        </div>
-        <div class="oge-setup-step">
-          <div class="oge-step-num">2</div>
-          <div class="oge-step-text">
-            <b>Сфотографируй работу</b><br>
-            Загрузи фото всех листов с заданиями и все листы с твоими ответами.
-          </div>
-        </div>
-        <div class="oge-photos-area">
-          <button class="oge-add-photo-btn" id="ogeAddPhotoBtn">📷 Добавить фото</button>
-          <div class="oge-thumbs" id="ogeThumbs"></div>
-        </div>
-        <button class="auth-btn oge-analyze-btn" id="ogeAnalyzeBtn" disabled>Анализировать</button>
-        <div class="oge-analyze-hint" id="ogeAnalyzeHint">Загрузи хотя бы 1 фото</div>
-      </div>
-    </div>`;
-
-  document.getElementById("ogeBackBtn").addEventListener("click", () => { releaseOgePhotos(); renderGradeSelect(); });
-
-  document.getElementById("ogeAddPhotoBtn").addEventListener("click", () => {
-    document.getElementById("ogePhotoInput").click();
-  });
-
-  document.getElementById("ogePhotoInput").onchange = async (e) => {
-    const files = Array.from(e.target.files);
-    e.target.value = "";
-    const addBtn=document.getElementById("ogeAddPhotoBtn");
-    const analyzeBtn=document.getElementById("ogeAnalyzeBtn");
-    const hint=document.getElementById("ogeAnalyzeHint");
-    if (files.length + uploadedFiles.length > 6) { hint.textContent="Можно добавить не более шести фотографий."; return; }
-    addBtn.disabled=true; analyzeBtn.disabled=true;
-    hint.textContent="Подготавливаю фото...";
-    try {
-      for (const file of files) {
-        const thumbnail=await photoUpload.thumbnail(file);
-        if (disposed) return;
-        uploadedFiles.push(file); previewUrls.push(URL.createObjectURL(thumbnail));
-      }
-      if (!disposed) renderThumbs();
-    } catch (error) {
-      if (!disposed) { renderThumbs(); hint.textContent=error?.message || "Не удалось открыть фото."; }
-    } finally {
-      if (!disposed) { addBtn.disabled=false; analyzeBtn.disabled=uploadedFiles.length===0; }
-    }
-  };
-
-  function renderThumbs() {
-    const thumbsDiv = document.getElementById("ogeThumbs");
-    const analyzeBtn = document.getElementById("ogeAnalyzeBtn");
-    const hint = document.getElementById("ogeAnalyzeHint");
-    if (!thumbsDiv) return;
-    thumbsDiv.innerHTML = uploadedFiles.map((f, i) => `
-      <div class="oge-thumb-wrap">
-        <img class="oge-thumb" src="${previewUrls[i]}" />
-        <button class="oge-thumb-remove" data-idx="${i}">✕</button>
-      </div>`).join("");
-    thumbsDiv.querySelectorAll(".oge-thumb-remove").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const index=parseInt(btn.dataset.idx);
-        URL.revokeObjectURL(previewUrls[index]); previewUrls.splice(index,1);
-        uploadedFiles.splice(index,1); renderThumbs();
-      });
-    });
-    analyzeBtn.disabled = uploadedFiles.length === 0;
-    hint.textContent = uploadedFiles.length > 0 ? `${uploadedFiles.length} фото загружено` : "Загрузи хотя бы 1 фото";
-  }
-
-  document.getElementById("ogeAnalyzeBtn").addEventListener("click", async () => {
-    const analyzeBtn = document.getElementById("ogeAnalyzeBtn");
-    const hint = document.getElementById("ogeAnalyzeHint");
-    analyzeBtn.disabled = true;
-    document.getElementById("ogeAddPhotoBtn").disabled = true;
-    document.querySelectorAll(".oge-thumb-remove").forEach(button => button.disabled=true);
-    analyzeBtn.textContent = "Анализирую...";
-    hint.textContent = "Это займёт около минуты";
-    try {
-      const pages=[];
-      for (const file of uploadedFiles) {
-        const image=await photoUpload.prepare(file);
-        if (disposed) return;
-        pages.push(await privacyFilter.check({image}, {section:'oge'}));
-        if (disposed) return;
-        hint.textContent=`Проверено страниц: ${pages.length} из ${uploadedFiles.length}`;
-      }
-      const res = await privacyFilter.post("/api/child/oge-diagnostic", {
-        method: "POST",
-        headers: apiHeaders(),
-        body: JSON.stringify({ pages })
-      });
-      if (!res.ok) throw new Error("server error");
-      const data = await res.json();
-      if (disposed) return;
-      ogeWeakTopics = data.weakTopicIds;
-      releaseOgePhotos();
-      renderOgePrepScreen();
-    } catch (error) {
-      if (disposed) return;
-      document.getElementById("ogeAddPhotoBtn").disabled = false;
-      document.querySelectorAll(".oge-thumb-remove").forEach(button => button.disabled=false);
-      if (analyzeBtn) {
-        analyzeBtn.disabled = false;
-        analyzeBtn.textContent = "Анализировать";
-      }
-      if (hint) hint.textContent = error?.message || "Ошибка. Попробуй ещё раз.";
-    }
-  });
-}
-
-async function renderOgePrepScreen() {
-  appDiv.classList.add("fullscreen-map");
-  const progress = await getProgress();
-
-  if (!ogeWeakTopics) {
-    try {
-      const res = await fetch("/api/child/oge-diagnostic", { headers: apiHeaders() });
-      if (res.ok) {
-        const data = await res.json();
-        ogeWeakTopics = data.weakTopicIds;
-      }
-    } catch {}
-  }
-
-  if (!ogeWeakTopics || ogeWeakTopics.length === 0) {
-    renderOgeSetup();
-    return;
-  }
-
-  const weakSet = new Set(ogeWeakTopics);
-
-  let gradesHtml = "";
-  for (const gradeData of curriculum.filter(g => g.grade >= 7 && g.grade <= 9)) {
-    let subjectsHtml = "";
-    for (const subj of (gradeData.subjects ?? []).filter(s => !s.hidden)) {
-      let chaptersHtml = "";
-      for (const ch of subj.chapters) {
-        const chTopics = ch.topics.filter(t => weakSet.has(t.id));
-        if (!chTopics.length) continue;
-        const topicsHtml = chTopics.map(t => {
-          const done = progress.completed.has(t.id);
-          return `<button class="oge-topic${done ? " done" : ""}" data-id="${t.id}" data-label="${t.label}">${done ? "✓" : "🔥"} ${t.label}</button>`;
-        }).join("");
-        chaptersHtml += `<div class="oge-chapter"><div class="oge-chapter-title">${ch.label}</div>${topicsHtml}</div>`;
-      }
-      if (!chaptersHtml) continue;
-      subjectsHtml += `<div class="oge-subject"><div class="oge-subject-title">${subj.label}</div>${chaptersHtml}</div>`;
-    }
-    if (!subjectsHtml) continue;
-    gradesHtml += `<div class="oge-grade"><div class="oge-grade-title">${gradeData.label}</div>${subjectsHtml}</div>`;
-  }
-
-  lobbyScreen.innerHTML = `
-    <div class="oge-prep-screen">
-      <div class="oge-prep-header">
-        <button class="cave-back-btn" id="ogePrepBackBtn">← Карта</button>
-        <div class="oge-prep-title">Подготовка к ОГЭ</div>
-      </div>
-      <div class="oge-prep-legend">
-        <span>🔥 нужно проработать</span>
-        <span>✓ пройдено</span>
-      </div>
-      <div class="oge-prep-topics">${gradesHtml}</div>
-      <button class="auth-btn auth-btn-secondary oge-refresh-btn" id="ogeRefreshBtn">↺ Обновить диагностику</button>
-    </div>`;
-
-  document.getElementById("ogePrepBackBtn").addEventListener("click", () => renderGradeSelect());
-  document.getElementById("ogeRefreshBtn").addEventListener("click", () => renderOgeSetup());
-
-  lobbyScreen.querySelectorAll(".oge-topic").forEach(btn => {
-    btn.addEventListener("click", async () => {
-      const id = btn.dataset.id;
-      const label = btn.dataset.label;
-      const p = await getProgress();
-      if (p.completed.has(id)) {
-        document.getElementById("welcomeModalEmoji").textContent = "✓";
-        document.getElementById("welcomeModalText").textContent = `Тема "${label}" уже пройдена. Хочешь пройти её заново?`;
-        document.getElementById("welcomeModalBtn").textContent = "Пройти заново";
-        const btn2 = document.getElementById("welcomeModalBtn2");
-        btn2.textContent = "Отмена"; btn2.style.display = "";
-        document.getElementById("welcomeModal").classList.remove("hidden");
-        document.getElementById("welcomeModalBtn").onclick = () => {
-          document.getElementById("welcomeModal").classList.add("hidden");
-          btn2.style.display = "none"; isReplayMode = true; showChat(label, id);
-        };
-        btn2.onclick = () => { document.getElementById("welcomeModal").classList.add("hidden"); btn2.style.display = "none"; };
-      } else {
-        showChat(label, id);
-      }
-    });
-  });
-}
-
-async function renderSpecialCourseTopics(courseId) {
-  appDiv.classList.add("fullscreen-map");
-  const courseData = specialCourses.find(c => c.id === courseId);
-  const [progress, balanceData] = await Promise.all([
-    getProgress(),
-    fetch("/api/child/balance", { headers: apiHeaders() }).then(r => r.ok ? r.json() : { credits: null }).catch(() => ({ credits: null }))
-  ]);
-
-  const allItems = courseData.chapters;
-  const totalTopics = allItems.reduce((s, q) => s + q.topics.length, 0);
-  const doneTopics = allItems.reduce((s, q) => s + q.topics.filter(t => progress.completed.has(t.id)).length, 0);
-  const pct = totalTopics > 0 ? Math.round(doneTopics / totalTopics * 100) : 0;
-  const credits = balanceData.credits;
-
-  const descSeenKey = `archi_desc_seen_${courseId}`;
-  const descSeen = !!localStorage.getItem(descSeenKey);
-
-  lobbyScreen.innerHTML = `
-    <div class="cave-screen">
-      <img class="cave-bg" src="${courseData.bg || GRADE_BG[7]}" alt="" />
-      <div class="cave-header">
-        <button class="cave-back-btn">← Карта</button>
-        <div class="cave-grade-title">${courseData.label}</div>
-        <div class="cave-overall-progress">
-          <div class="cave-overall-bar"><div class="cave-overall-fill" style="width:${pct}%"></div></div>
-          <span class="cave-overall-label">${doneTopics}/${totalTopics}</span>
-        </div>
-        ${credits !== null ? `<div class="cave-credits ${credits <= 0 ? "cave-credits-zero" : credits < 10 ? "cave-credits-low" : ""}">${credits <= 0 ? "⚠️ Токены закончились" : `🪙 ${credits}`}</div>` : ""}
-        ${courseData.description ? `<button class="course-info-btn" id="courseInfoBtn" title="Что это такое?">ℹ</button>` : ""}
-      </div>
-      ${courseData.description ? `
-      <div class="course-desc-panel" id="courseDescPanel" ${descSeen ? 'style="display:none"' : ''}>
-        <div class="course-desc-text">${courseData.description}</div>
-        <button class="course-desc-close" id="courseDescClose">Понятно →</button>
-      </div>` : ""}
-      <div class="cave-accordion">
-        ${allItems.map((q, qi) => {
-          const items = q.topics;
-          const qDone = items.filter(t => progress.completed.has(t.id)).length;
-          const qPct = Math.round(qDone / items.length * 100);
-          return `
-            <div class="cave-theme" data-qi="${qi}">
-              <div class="cave-theme-header">
-                <span class="cave-panel-label">${q.label}</span>
-                <span class="cave-panel-progress">${qDone} из ${items.length}</span>
-                <div class="cave-panel-bar"><div class="cave-panel-fill" style="width:${qPct}%"></div></div>
-                <span class="cave-theme-arrow">▼</span>
-              </div>
-              <div class="cave-theme-topics">
-                ${items.map((t, ti) => {
-                  const done = progress.completed.has(t.id);
-                  const resume = !done && progress.inProgress.has(t.id);
-                  const unlocked = isTopicUnlocked(items, ti, progress, gradeData?.grade);
-                  const optBadge = t.optional ? ` <span class="optional-badge">★ необязательно</span>` : "";
-                  if (!unlocked) return `<button class="topic-btn locked" disabled>🔒 ${t.label}${optBadge}</button>`;
-                  if (done) return `<button class="topic-btn done" data-topic-id="${t.id}" data-topic-label="${t.label}">✓ ${t.label}${optBadge}</button>`;
-                  if (resume) return `<button class="topic-btn resume" data-topic-id="${t.id}" data-topic-label="${t.label}">▶ ${t.label}${optBadge}</button>`;
-                  return `<button class="topic-btn${t.optional ? " optional" : ""}" data-topic-id="${t.id}" data-topic-label="${t.label}">${t.label}${optBadge}</button>`;
-                }).join("")}
-              </div>
-            </div>`;
-        }).join("")}
-      </div>
-    </div>`;
-
-  lobbyScreen.querySelector(".cave-back-btn").addEventListener("click", () => {
-    selectedSpecialCourse = null;
-    _lobbyOpenThemes = new Set();
-    renderGradeSelect();
-  });
-
-  const descPanel = lobbyScreen.querySelector("#courseDescPanel");
-  const infoBtn   = lobbyScreen.querySelector("#courseInfoBtn");
-  if (descPanel) {
-    lobbyScreen.querySelector("#courseDescClose").addEventListener("click", () => {
-      descPanel.style.display = "none";
-      localStorage.setItem(descSeenKey, "1");
-    });
-  }
-  if (infoBtn) {
-    infoBtn.addEventListener("click", () => {
-      if (descPanel) descPanel.style.display = descPanel.style.display === "none" ? "" : "none";
-    });
-  }
-
-  // Восстанавливаем открытые параграфы спецкурса
-  lobbyScreen.querySelectorAll(".cave-theme").forEach(th => {
-    const qi = th.dataset.qi;
-    if (qi !== undefined && _lobbyOpenThemes.has(qi)) {
-      th.classList.add("open");
-      const arrow = th.querySelector(".cave-theme-arrow");
-      if (arrow) arrow.textContent = "▲";
-    }
-  });
-
-  lobbyScreen.querySelectorAll(".cave-theme .cave-theme-header").forEach(h => {
-    h.addEventListener("click", () => {
-      const q = h.closest(".cave-theme");
-      q.classList.toggle("open");
-      const qi = q.dataset.qi;
-      if (q.classList.contains("open")) {
-        if (qi !== undefined) _lobbyOpenThemes.add(qi);
-        h.querySelector(".cave-theme-arrow").textContent = "▲";
-      } else {
-        if (qi !== undefined) _lobbyOpenThemes.delete(qi);
-        h.querySelector(".cave-theme-arrow").textContent = "▼";
-      }
-    });
-  });
-  lobbyScreen.querySelectorAll(".topic-btn:not(.locked)").forEach(btn => {
-    btn.addEventListener("click", async () => {
-      const topicId = btn.dataset.topicId;
-      const topicLabel = btn.dataset.topicLabel;
-      const progress = await getProgress();
-      if (progress.completed.has(topicId)) {
-        document.getElementById("welcomeModalEmoji").textContent = "✓";
-        document.getElementById("welcomeModalText").textContent = `Тема "${topicLabel}" уже пройдена. Хочешь пройти её заново?`;
-        document.getElementById("welcomeModalBtn").textContent = "Пройти заново";
-        const btn2 = document.getElementById("welcomeModalBtn2");
-        btn2.textContent = "Отмена";
-        btn2.style.display = "";
-        document.getElementById("welcomeModal").classList.remove("hidden");
-        document.getElementById("welcomeModalBtn").onclick = () => {
-          document.getElementById("welcomeModal").classList.add("hidden");
-          btn2.style.display = "none";
-          isReplayMode = true;
-          showChat(topicLabel, topicId);
-        };
-        btn2.onclick = () => {
-          document.getElementById("welcomeModal").classList.add("hidden");
-          btn2.style.display = "none";
-        };
-        return;
-      }
-      if (progress.inProgress.has(topicId)) {
-        showResumeModal(topicLabel, topicId);
-        return;
-      }
-      showChat(topicLabel, topicId);
-    });
-  });
-}
-
-async function renderSubjectSelect(gradeNum) {
-  appDiv.classList.add("fullscreen-map");
-  const gradeData = curriculum.find(g => g.grade === gradeNum);
-  const progress = await getProgress();
-
-  lobbyScreen.innerHTML = `
-    <div class="cave-screen">
-      <img class="cave-bg" src="${gradeBg(gradeNum)}" alt="" />
-      <div class="cave-header">
-        <button class="cave-back-btn">← Разделы</button>
-        <div class="cave-grade-title">${gradeData.label}</div>
-      </div>
-      <div class="subject-cards">
-        ${gradeData.subjects.filter(s => !s.hidden).map(s => {
-          const total = s.chapters.reduce((sum, c) => sum + c.topics.length, 0);
-          const done = s.chapters.reduce((sum, c) => sum + c.topics.filter(t => progress.completed.has(t.id)).length, 0);
-          const pct = total > 0 ? Math.round(done / total * 100) : 0;
-          return `
-            <button class="subject-card" data-subject-id="${s.id}">
-              <div class="subject-icon">${s.icon}</div>
-              <div class="subject-label">${s.label}</div>
-              <div class="subject-progress-bar"><div class="subject-progress-fill" style="width:${pct}%"></div></div>
-              <div class="subject-progress-label">${done} / ${total}</div>
-            </button>`;
-        }).join("")}
-      </div>
-    </div>`;
-
-  lobbyScreen.querySelector(".cave-back-btn").addEventListener("click", () => {
-    selectedSubject = null;
-    renderGradeSelect();
-  });
-  lobbyScreen.querySelectorAll(".subject-card").forEach(card => {
-    card.addEventListener("click", () => {
-      selectedSubject = card.dataset.subjectId;
-      renderTopicLobby(gradeNum, selectedSubject);
-    });
-  });
-}
-
 const MEDIA = "/mathlore-assets/";
 const GRADE_BG = {
   1: MEDIA + "bg-1.webp",
@@ -1486,23 +986,46 @@ const GRADE_BG = {
   9: MEDIA + "bg-9.jpg"
 };
 function gradeBg(gradeNum) { return GRADE_BG[gradeNum] || GRADE_BG[7]; }
-
-async function renderTopicLobby(gradeNum, subjectId) {
-  appDiv.classList.add("fullscreen-map");
-  const gradeData = curriculum.find(g => g.grade === gradeNum);
-  const subjectData = gradeData.subjects.find(s => s.id === subjectId);
-  const [progress, balanceData] = await Promise.all([
-    getProgress(),
-    fetch("/api/child/balance", { headers: apiHeaders() }).then(r => r.ok ? r.json() : { credits: null }).catch(() => ({ credits: null }))
-  ]);
-  renderThemeMap(gradeData, subjectData, progress, balanceData.credits);
+function lessonSections(progress, path) {
+  const groups = [];
+  for (const grade of curriculum) {
+    if (grade.locked) continue;
+    for (const subject of grade.subjects) {
+      if (subject.hidden || subject.locked) continue;
+      groups.push({ key: "/" + grade.grade, sections: subject.chapters.map(q => ({
+        ...q, grade: grade.grade, chapter: q.chapter || subject.label
+      })) });
+    }
+  }
+  const logic = specialCourses.find(c => c.id === "logic");
+  const ready = logic?.chapters.every(q => q.topics.every(t => progress.completed.has(t.id)));
+  for (const course of specialCourses) {
+    groups.push({ key: "/" + course.id, sections: course.chapters.map(q => ({
+      ...q, chapter: course.label,
+      locked: q.locked || (course.id === "triz" && !ready)
+    })) });
+  }
+  groups.sort((a,b) => Number(b.key === path) - Number(a.key === path));
+  return groups.flatMap(group => group.sections).filter(q => q.topics.length);
 }
 
-function renderThemeMap(gradeData, subjectData, progress, credits = null) {
-  const allItems = subjectData.chapters;
+async function renderLobby() {
+  const user = currentUser;
+  appDiv.classList.add("fullscreen-map");
+  lobbyScreen.textContent = "Загружаем занятия…";
+  const [progress, balance] = await Promise.all([
+    getProgress(),
+    fetch("/api/child/balance", { headers: apiHeaders() }).then(r => r.ok ? r.json() : null).catch(() => null)
+  ]);
+  if (user !== currentUser || lobbyScreen.classList.contains("hidden")) return;
+  const items = lessonSections(progress, window.location.pathname);
+  renderLessons(items, progress, balance?.credits ?? null);
+}
+
+function renderLessons(allItems, progress, credits) {
   const totalTopics = allItems.reduce((s, q) => s + q.topics.length, 0);
   const doneTopics = allItems.reduce((s, q) => s + q.topics.filter(t => progress.completed.has(t.id)).length, 0);
-  const pct = Math.round(doneTopics / totalTopics * 100);
+  const pct = totalTopics ? Math.round(doneTopics / totalTopics * 100) : 0;
 
   // Group paragraphs by chapter
   const chapterMap = new Map();
@@ -1516,10 +1039,10 @@ function renderThemeMap(gradeData, subjectData, progress, credits = null) {
     const chDone = sections.reduce((s, q) => s + q.topics.filter(t => progress.completed.has(t.id)).length, 0);
     const chTotal = sections.reduce((s, q) => s + q.topics.length, 0);
     const chPct = Math.round(chDone / chTotal * 100);
-    const chLocked = sections.every(q => q.locked || !isThemeUnlocked(gradeData.grade));
+    const chLocked = sections.every(q => q.locked);
 
     const sectionsHtml = sections.map((q, qi) => {
-      const unlocked = isThemeUnlocked(gradeData.grade) && !q.locked;
+      const unlocked = !q.locked;
       const items = q.topics;
       const qDone = items.filter(t => progress.completed.has(t.id)).length;
       const qPct = Math.round(qDone / items.length * 100);
@@ -1543,11 +1066,11 @@ function renderThemeMap(gradeData, subjectData, progress, credits = null) {
             ${items.map((t, ti) => {
               const done = progress.completed.has(t.id);
               const resume = !done && progress.inProgress.has(t.id);
-              const topicUnlocked = isTopicUnlocked(items, ti, progress, gradeData.grade);
+              const topicUnlocked = isTopicUnlocked(items, ti, progress, q.grade);
               if (!topicUnlocked) return `<button class="topic-btn locked" disabled>🔒 ${t.label}</button>`;
-              if (done) return `<button class="topic-btn done" data-topic-id="${t.id}" data-topic-label="${t.label}">✓ ${t.label}</button>`;
-              if (resume) return `<button class="topic-btn resume" data-topic-id="${t.id}" data-topic-label="${t.label}">▶ ${t.label}</button>`;
-              return `<button class="topic-btn" data-topic-id="${t.id}" data-topic-label="${t.label}">${t.label}</button>`;
+              if (done) return `<button class="topic-btn done" data-grade="${q.grade || 7}" data-topic-id="${t.id}" data-topic-label="${t.label.replaceAll('"', '&quot;')}">✓ ${t.label}</button>`;
+              if (resume) return `<button class="topic-btn resume" data-grade="${q.grade || 7}" data-topic-id="${t.id}" data-topic-label="${t.label.replaceAll('"', '&quot;')}">▶ ${t.label}</button>`;
+              return `<button class="topic-btn" data-grade="${q.grade || 7}" data-topic-id="${t.id}" data-topic-label="${t.label.replaceAll('"', '&quot;')}">${t.label}</button>`;
             }).join("")}
           </div>
         </div>`;
@@ -1570,10 +1093,10 @@ function renderThemeMap(gradeData, subjectData, progress, credits = null) {
 
   lobbyScreen.innerHTML = `
     <div class="cave-screen">
-      <img class="cave-bg" src="${gradeBg(gradeData.grade)}" alt="" />
+      <img class="cave-bg" src="${gradeBg(allItems[0]?.grade || 7)}" alt="" />
       <div class="cave-header">
-        <button class="cave-back-btn">← ${gradeData.label}</button>
-        <div class="cave-grade-title">${subjectData.label}</div>
+        <button class="cave-back-btn">Выйти</button>
+        <div class="cave-grade-title">Выбор занятия</div>
         <div class="cave-overall-progress">
           <div class="cave-overall-bar"><div class="cave-overall-fill" style="width:${pct}%"></div></div>
           <span class="cave-overall-label">${doneTopics}/${totalTopics}</span>
@@ -1585,13 +1108,7 @@ function renderThemeMap(gradeData, subjectData, progress, credits = null) {
       </div>
     </div>`;
 
-  lobbyScreen.querySelector(".cave-back-btn").addEventListener("click", () => {
-    selectedSubject = null;
-    _lobbyOpenChapters = new Set();
-    _lobbyOpenThemes = new Set();
-    renderSubjectSelect(selectedGrade);
-  });
-
+  lobbyScreen.querySelector(".cave-back-btn").addEventListener("click", () => logoutBtn.click());
   // Восстанавливаем открытые главы и параграфы
   lobbyScreen.querySelectorAll(".cave-chapter:not(.locked)").forEach(ch => {
     const title = ch.querySelector(".cave-chapter-title")?.textContent;
@@ -1611,8 +1128,8 @@ function renderThemeMap(gradeData, subjectData, progress, credits = null) {
   });
 
   // Подсказка "Начни здесь" для новичков (ни одной пройденной темы)
-  if (doneTopics === 0) {
-    const firstBtn = lobbyScreen.querySelector(".topic-btn:not(.locked):not(.done)");
+  if (!_lobbyOpenChapters.size) {
+    const firstBtn = (window.location.pathname === "/app" && lobbyScreen.querySelector(".topic-btn.resume")) || lobbyScreen.querySelector(".topic-btn:not(.locked):not(.done)");
     if (firstBtn) {
       firstBtn.classList.add("topic-btn-start");
       // Раскрываем главу и параграф с этой кнопкой
@@ -1666,6 +1183,7 @@ function renderThemeMap(gradeData, subjectData, progress, credits = null) {
     btn.addEventListener("click", async () => {
       const topicId = btn.dataset.topicId;
       const topicLabel = btn.dataset.topicLabel;
+      selectedGrade = Number(btn.dataset.grade) || 7;
       const progress = await getProgress();
       if (progress.completed.has(topicId)) {
         document.getElementById("welcomeModalEmoji").textContent = "✓";
@@ -2052,7 +1570,7 @@ function showFinishBtn() {
     <div class="finish-title">🎉 Тема пройдена!</div>
     <button class="finish-btn finish-btn-theory">📖 Повторить теорию</button>
     <button class="finish-btn finish-btn-tasks">⭐ Ещё задания</button>
-    <button class="finish-btn finish-btn-lobby">← К темам</button>
+    <button class="finish-btn finish-btn-lobby">← К занятиям</button>
   `;
   wrap.querySelector(".finish-btn-theory").addEventListener("click", () => {
     showChat(topic, currentTopicId);
