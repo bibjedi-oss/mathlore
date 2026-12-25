@@ -38,6 +38,9 @@ services:
     environment:
       DB_API_JWT_SECRET: ${DB_API_JWT_SECRET:?set locally}
       PORT: "3000"
+      POLZA_KEY_DIR: /var/lib/archi-keys
+    volumes:
+      - archi-keys:/var/lib/archi-keys
     ports:
       - "127.0.0.1:3000:3000"
     networks: [api_only, outbound]
@@ -48,4 +51,5 @@ networks:
     internal: true
   outbound: {}
 volumes:
+  archi-keys:
   mathlore-db:

@@ -77,6 +77,17 @@
     .model-save-btn:hover { background: #a87030; }
     .model-save-btn:disabled { background: #aaa; cursor: default; }
     .model-ok { color: #2e7d32; font-size: 13px; display: none; margin-left: 4px; }
+  
+    #polzaPanel { align-items:end; gap:12px; }
+    #polzaPanel header, #polzaPanel small, #polzaResult { width:100%; line-height:1.5 }
+    #polzaPanel header { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center }
+    #polzaPanel small, #polzaState { color:#675b49; font-size:13px }
+    #polzaPanel label { display:grid; gap:6px; flex:1 1 200px; min-width:0 }
+    #polzaPanel label:first-of-type { flex-grow:2 }
+    #polzaPanel input, #polzaPanel select { width:100%; min-width:0; box-sizing:border-box; height:42px; border:1px solid #d5c9b8; border-radius:9px; background:white; padding:0 10px; font-size:15px }
+    #polzaResult { font-size:14px; color:#983619 }
+    #polzaResult:empty { display:none }
+    @media(max-width:600px){ #polzaPanel > :is(label,button) {flex:1 1 100%} }
   </style>
 </head>
 <body>
@@ -98,6 +109,14 @@
         <button class="logout-btn" id="logoutBtn">Выйти</button>
       </div>
 
+      <section class="model-bar" id="polzaPanel" aria-label="Polza AI">
+        <header><strong>Polza AI</strong><span id="polzaState">Загрузка…</span></header>
+        <label>API-ключ Polza AI<input type="password" id="polzaKey" autocomplete="off" spellcheck="false" maxlength="512" placeholder="Вставьте ключ" /></label>
+        <label>Модель для проверки<select id="polzaModel"></select></label>
+        <button type="button" class="btn" id="polzaSave" disabled>Проверить и сохранить</button>
+        <small>Проверка отправит один платный запрос «2 + 2» без данных учеников. Модель урока выбирается отдельно ниже.</small>
+        <div id="polzaResult" role="status" aria-live="polite"></div>
+      </section>
       <div class="model-bar">
         <label>Модель урока</label>
         <small id="lessonInfo"></small><div class="model-options" id="modelOptions"></div>
@@ -275,18 +294,60 @@
         </tr>`).join("");
     }
 
+    const keyInput = document.getElementById("polzaKey");
+    const testModel = document.getElementById("polzaModel");
+    const saveKey = document.getElementById("polzaSave");
+    const keyStatus = document.getElementById("polzaState");
+    const keyResult = document.getElementById("polzaResult");
+    window.addEventListener("pagehide", () => { keyInput.value = ""; });
+    saveKey.addEventListener("click", async () => {
+      keyResult.style.color = "#983619";
+      if (!keyInput.value.trim()) {
+        keyResult.textContent = "Вставьте API-ключ.";
+        keyInput.focus();
+        return;
+      }
+      const body = JSON.stringify({ key:keyInput.value.trim(), model:testModel.value });
+      keyInput.value = "";
+      saveKey.disabled = testModel.disabled = keyInput.disabled = true;
+      keyResult.textContent = "Проверяем доступ к выбранной модели…";
+      try {
+        const res = await fetch("/api/admin/polza-key", {method:"POST", headers:authHeaders(), body});
+        if (res.status === 401) return logout();
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          keyResult.textContent = data.error || "Ключ не сохранён.";
+          return;
+        }
+        keyResult.style.color = "#23653c";
+        keyResult.textContent = "Ключ проверен и сохранён. Чтобы сменить модель урока, выберите её ниже и нажмите «Применить».";
+        await loadModel();
+      } catch {
+        keyResult.textContent = "Нет подтверждения от сервера. Обновите страницу и проверьте статус ключа.";
+      } finally {
+        testModel.disabled = keyInput.disabled = false;
+        saveKey.disabled = !testModel.value;
+      }
+    });
+
     async function loadModel() {
       try {
         const res = await fetch("/api/admin/model", { headers: authHeaders() });
         const data = await res.json();
+        if (!res.ok) throw new Error();
+        keyStatus.textContent = data.keyConfigured ? "Ключ задан" : "Ключ не задан";
+        keyInput.placeholder = data.keyConfigured ? "Новый ключ для замены" : "Вставьте ключ";
+        const selected = testModel.value || data.model;
+        testModel.replaceChildren(...Object.entries(data.testModels || {}).map(([id,m]) => new Option(m.label,id,false,id===selected)));
+        saveKey.disabled = testModel.disabled || !testModel.value;
         document.getElementById("lessonInfo").textContent = data.polzaReady
           ? "Фильтр и распознавание фото — Яндекс. В Polza AI передаётся только проверенный текст при выборе Claude."
-          : "Claude недоступен. Проверьте настройки Polza AI и фильтра на сервере.";
+          : data.keyConfigured ? "Claude недоступен. Проверьте настройки фильтра на сервере." : "Чтобы выбрать Claude, сохраните ключ Polza AI.";
         document.getElementById("modelOptions").innerHTML = (data.available || []).map(m => `
           <label><input class="model-opt" type="radio" name="model" value="${escapeText(m.id)}" /><span>${escapeText(m.label)}</span></label>`).join("");
         const radio = document.querySelector(`.model-opt[value="${data.model}"]`);
         if (radio) radio.checked = true;
-      } catch {}
+      } catch { keyStatus.textContent = "Не удалось загрузить настройки"; }
     }
 
     document.getElementById("modelSaveBtn").addEventListener("click", async () => {
@@ -449,6 +510,8 @@
     }
 
     function logout() {
+      document.getElementById("polzaKey").value = "";
+      document.getElementById("polzaResult").textContent = "";
       sessionStorage.removeItem("mathlore_admin_token");
       adminToken = null;
       document.getElementById("loginScreen").style.display = "";

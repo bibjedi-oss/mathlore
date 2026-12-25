@@ -1,3 +1,4 @@
+import { installPolzaKey } from "./privacy/polza-key.mjs";
 import { CLAUDE, DEFAULT_CLAUDE, claudeLesson, polzaReady } from "./privacy/lesson.mjs";
 import {randomUUID, verify, createPublicKey} from "node:crypto";
 import {adminLogin} from "./privacy/admin-login.mjs";
@@ -18,6 +19,12 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const app = express();
 app.set("trust proxy", 1);
+app.use("/api/admin/polza-key", (req, res, next) => {
+  express.json({ limit: "2kb" })(req, res, err => {
+    if (err) return res.status(400).json({ error: "Некорректный запрос." });
+    next();
+  });
+});
 app.use(express.json({ limit: "10mb" }));
 installPrivacyFilter(app, { identify: req => {
   const auth = req.headers.authorization;
@@ -67,6 +74,7 @@ async function chatCreateWithRetry(params, retries = 2, delayMs = 1000) {
   return lastResponse; // все попытки дали пустой текст — возвращаем как есть, дальше решит вызывающий код
 }
 
+installPolzaKey(app, requireAuth("admin"));
 let lessonModel;
 let loadingModels;
 async function ensureModelsLoaded() {
@@ -81,7 +89,7 @@ async function ensureModelsLoaded() {
       const id = saved.data?.value;
       if (id != null && (typeof id !== "string" || !Object.hasOwn(MODELS, id)))
         throw new Error("Unsupported saved lesson model");
-      lessonModel = id ?? (polzaReady() ? DEFAULT_CLAUDE : currentModel);
+      lessonModel = id ?? currentModel;
       return true;
     })().catch(() => {
       console.error("[MODELS] Settings unavailable");
@@ -982,7 +990,7 @@ app.get("/api/admin/model", requireAuth("admin"), async (req, res) => {
   if (!await ensureModelsLoaded()) return res.status(503).json({ error: "model_settings_unavailable" });
   const available = Object.entries(MODELS).filter(([id]) => availableModel(id))
     .map(([id, v]) => ({ id, label: v.label }));
-  res.json({ model: lessonModel, available, polzaReady: polzaReady() });
+  res.json({ model: lessonModel, available, polzaReady: polzaReady(), keyConfigured: !!process.env.POLZA_API_KEY?.trim(), testModels: CLAUDE });
 });
 
 app.post("/api/admin/model", requireAuth("admin"), async (req, res) => {

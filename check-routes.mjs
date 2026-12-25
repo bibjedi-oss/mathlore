@@ -16,12 +16,14 @@ function setup(db){
    maybeSingle(){return db.down?{error:true}:{data:{value:db[this.key]}}},upsert(o){if(db.down)return {error:true};db[o.key]=o.value;return {}}}
  }};
  const provider=async p=>{db.calls.push(p.model);return {usage:{input_tokens:2,output_tokens:3},content:[{type:"text",text:"OK"}]}};
- runInNewContext(code,{...ru,...lesson,process:{env},app,requireAuth:()=>null,supabase,polzaReady:()=>lesson.polzaReady(env),claudeLesson:provider,createRuChat:provider,ReportPrivacyError,console:{error(){},warn(){}}});
+ runInNewContext(code,{installPolzaKey(){},...ru,...lesson,process:{env},app,requireAuth:()=>null,supabase,polzaReady:()=>lesson.polzaReady(env),claudeLesson:provider,createRuChat:provider,ReportPrivacyError,console:{error(){},warn(){}}});
  return async (p,body={})=>{let response={code:200,status(c){this.code=c;return this},json(o){this.data=o}};await routes[p]({user:{parentId:1},body},response);return response}
 }
 const chat="POST/api/chat",save="POST/api/admin/model",get="GET/api/admin/model";
 const payload={messages:[{role:"user",content:"2+2"}]};
 let db={calls:[],debits:[]},send=setup(db);
+assert.equal((await send(get)).data.model,ru.DEFAULT_RU_MODEL);
+assert.equal((await send(save,{model:lesson.DEFAULT_CLAUDE})).code,200);
 assert.equal((await send(chat,payload)).code,200);
 assert.deepEqual(db.calls,[lesson.DEFAULT_CLAUDE]);assert.deepEqual(db.debits,[95]);
 assert.equal((await send(save,{model:"other"})).code,400);

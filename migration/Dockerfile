@@ -14,6 +14,7 @@ RUN npm install --prefix /tmp/geometry --ignore-scripts --no-audit --no-fund thr
     cp /tmp/geometry/node_modules/three/examples/jsm/renderers/CSS2DRenderer.js vendor/three/examples/jsm/renderers/ && \
     sed -i 's|https://cdn.jsdelivr.net/npm/three@0.160.0/|/vendor/three/|g' *cube*.html && \
     rm -rf /tmp/geometry
+RUN install -d -o node -g node -m 0700 /var/lib/archi-keys
 USER node
 EXPOSE 3000
 CMD ["node", "server.js"]
