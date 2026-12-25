@@ -68,19 +68,29 @@ async function chatCreateWithRetry(params, retries = 2, delayMs = 1000) {
 }
 
 let lessonModel;
-const modelsLoaded = (async () => {
-  try {
-    const { data } = await supabase.from("app_settings").select("value").eq("key", "chat_model").maybeSingle();
-    if (isRuModel(data?.value)) currentModel = data.value;
-    const saved = await supabase.from("app_settings").select("value").eq("key", "lesson_model").maybeSingle();
-    if (saved.error) throw saved.error;
-    const id = saved.data?.value;
-    lessonModel = typeof id === "string" && Object.hasOwn(MODELS, id)
-      ? id : polzaReady() ? DEFAULT_CLAUDE : currentModel;
-  } catch (err) {
-    console.error("Не удалось загрузить сохранённую модель из БД:", err);
+let loadingModels;
+async function ensureModelsLoaded() {
+  if (lessonModel) return true;
+  if (!loadingModels) {
+    loadingModels = (async () => {
+      const current = await supabase.from("app_settings").select("value").eq("key", "chat_model").maybeSingle();
+      if (current.error) throw current.error;
+      if (isRuModel(current.data?.value)) currentModel = current.data.value;
+      const saved = await supabase.from("app_settings").select("value").eq("key", "lesson_model").maybeSingle();
+      if (saved.error) throw saved.error;
+      const id = saved.data?.value;
+      if (id != null && (typeof id !== "string" || !Object.hasOwn(MODELS, id)))
+        throw new Error("Unsupported saved lesson model");
+      lessonModel = id ?? (polzaReady() ? DEFAULT_CLAUDE : currentModel);
+      return true;
+    })().catch(() => {
+      console.error("[MODELS] Settings unavailable");
+      return false;
+    }).finally(() => { loadingModels = undefined; });
   }
-})();
+  return loadingModels;
+}
+void ensureModelsLoaded();
 
 // Курс токенов: 1 токен = TOKEN_RATE ₽ (блендированный, Opus ×2 при 90₽/$)
 const TOKEN_RATE = 200 / 300_000; // ₽ за 1 токен (300к ≈ 200₽)
@@ -821,7 +831,7 @@ app.post("/api/chat", requireAuth("child"), async (req, res) => {
     const effectiveMessages = messages;
     const hasVerifiedImage = req.body.hasVerifiedImage === true;
 
-    await modelsLoaded;
+    if (!await ensureModelsLoaded()) return res.status(503).json({ error: "model_settings_unavailable" });
     const model = lessonModel;
     if (!model || !availableModel(model)) return res.status(503).json({ error: "lesson_model_unavailable" });
     const runLesson = isRuModel(model) ? chatCreateWithRetry : claudeLesson;
@@ -969,14 +979,14 @@ app.post("/api/admin/users/:id/notes", requireAuth("admin"), async (req, res) =>
 });
 
 app.get("/api/admin/model", requireAuth("admin"), async (req, res) => {
-  await modelsLoaded;
+  if (!await ensureModelsLoaded()) return res.status(503).json({ error: "model_settings_unavailable" });
   const available = Object.entries(MODELS).filter(([id]) => availableModel(id))
     .map(([id, v]) => ({ id, label: v.label }));
   res.json({ model: lessonModel, available, polzaReady: polzaReady() });
 });
 
 app.post("/api/admin/model", requireAuth("admin"), async (req, res) => {
-  await modelsLoaded;
+  if (!await ensureModelsLoaded()) return res.status(503).json({ error: "model_settings_unavailable" });
   const { model } = req.body;
   if (typeof model !== "string" || !Object.hasOwn(MODELS, model))
     return res.status(400).json({ error: "Недопустимая модель" });
