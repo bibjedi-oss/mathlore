@@ -63,7 +63,22 @@ test('only the checked text passes from a browser request to chat and session st
     assert.equal((await screen(largePhoto)).statusCode,413);
     assert.equal((await screen({text:'person@example.com'})).statusCode,422);
     mode='review';assert.equal((await screen({text:'hi'})).statusCode,422);
-    mode='down';assert.equal((await screen(photo)).statusCode,503);
+    for (const text of ['а) 43/7', 'a) 43/7', '−2,5', '4', 'Начни.', 'Готов к следующему заданию.']) {
+      const review = await screen({text});
+      assert.equal(review.statusCode,422);
+      assert.equal(JSON.parse(review.body).proof,undefined);
+    }
+    mode='allow';
+    const fraction = 'а) 43/7';
+    const {proof} = JSON.parse((await screen({text:fraction})).body);
+    const turn = {role:'user',content:fraction,proof};
+    assert.equal(call('/api/chat',{messages:[turn]}).forwarded.messages[0].content,fraction);
+    assert.equal(call('/api/chat',{messages:[{...turn,content:fraction+'1'}]}).statusCode,422);
+    for(const text of [fraction+' person@example.org',fraction+' 8 900 000 00 00'])
+      assert.equal((await screen({text})).statusCode,422);
+    mode='down';
+    assert.equal((await screen({text:fraction})).statusCode,503);
+    assert.equal((await screen(photo)).statusCode,503);
   } finally {globalThis.fetch=original;}
 });
 import { readFileSync } from 'node:fs';
@@ -83,7 +98,51 @@ test('browser sends original photos only to the Russian function and reuses its 
   for(const path of ['/api/chat','/api/sessions','/api/demo'])
     await client.post(path,{body:JSON.stringify({messages:[{role:'user',content:msg.content}]})});
   await client.post('/api/child/oge-diagnostic',{body:JSON.stringify({images:[{data:image.data,mediaType:image.mimeType}]})});
-  assert.equal(calls.filter(c=>c.url.startsWith('https:')).length,1);
+  // Chat consumes the preflight; a new demo submission needs a fresh verdict.
+  assert.equal(calls.filter(c=>c.url.startsWith('https:')).length,2);
+  assert.equal(calls.filter(c=>c.url.startsWith('https:') && JSON.stringify(c.body).includes(image.data)).length,1);
   assert.equal(calls.filter(c=>c.url.startsWith('/') && JSON.stringify(c.body).includes(image.data)).length,0);
   assert.deepEqual(calls.at(-1).body.pages,[{content:'2x=4',proof:'test-signature'}]);
+});
+
+import { screenMessage } from './filter.mjs';
+
+test('even a short answer or lesson command requires final Yandex ALLOW', async () => {
+  for (const text of ['а) 43/7','a) 43/7','4','−3/2','Начни.','Начинаем финальный тест.','а) 43/7 Меня зовут Ира']) {
+    for (const verdict of ['ALLOW','REVIEW','BLOCK','UNKNOWN','PARTIAL','DOWN']) {
+      let calls=0;
+      const request=async (url,options)=>{
+        calls++;
+        assert.equal(JSON.parse(options.body).messages[1].text,text);
+        if (verdict==='DOWN') return new Response(null,{status:503});
+        return Response.json({result:{alternatives:[{
+          status:verdict==='PARTIAL'?'ALTERNATIVE_STATUS_TRUNCATED':'ALTERNATIVE_STATUS_FINAL',
+          message:{text:verdict==='PARTIAL'?'ALLOW':verdict}
+        }]}});
+      };
+      const result=screenMessage({text},{iamToken:'test',folderId:'test',request});
+      if(verdict==='DOWN') await assert.rejects(result,/HTTP 503/);
+      else assert.equal((await result).status,verdict==='ALLOW'?'allowed':verdict==='BLOCK'?'blocked':'review');
+      assert.equal(calls,1);
+    }
+  }
+});
+
+test('repeating an answer requires a fresh verdict even after a successful send', async () => {
+  let checks=0, sent=0;
+  const context=vm.createContext({crypto:globalThis.crypto,TextEncoder,fetch:async url=>{
+    if(url==='/api/privacy-ticket') return Response.json({endpoint:'https://functions.yandexcloud.net/test',expires:1,ticket:'stub'});
+    if(url.startsWith('https:')) return ++checks===1
+      ? Response.json({text:'а) 43/7',proof:'fixture'})
+      : Response.json({status:'blocked'},{status:422});
+    sent++;
+    return Response.json({});
+  }});
+  const client=vm.runInContext(readFileSync(new URL('../public/privacy-filter.js',import.meta.url),'utf8')+'\nprivacyFilter',context);
+  const post=()=>client.post('/api/chat',{body:JSON.stringify({messages:[{role:'user',content:'а) 43/7'}]})});
+  await client.check({text:'а) 43/7'});
+  await post();
+  await assert.rejects(post(),/персональные данные/);
+  assert.equal(checks,2);
+  assert.equal(sent,1);
 });

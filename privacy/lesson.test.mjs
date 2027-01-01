@@ -61,3 +61,23 @@ test("provider failure does not trigger a fallback", async () => {
   }}));
   assert.deepEqual(urls,[env.FILTER_URL,"https://polza.ai/api/v1/chat/completions"]);
 });
+
+test("fraction in an exercise still needs the signed aggregate verdict", async () => {
+  const input = {...lesson, system:"ТЕМА УРОКА: Числовые выражения\nВычисли значение дроби.",
+    messages:[{role:"user",content:"а) 43/7"}]};
+  for (const [status, code] of [["blocked","privacy_blocked"],["review","privacy_review"],["unknown","privacy_review"]]) {
+    const deps=simulate();
+    const request=(url,options)=>url===env.FILTER_URL
+      ? Response.json({status},{status:422}) : deps.request(url,options);
+    await assert.rejects(claudeLesson(input,{env,request}),e=>e.status===422 && e.code===code);
+    assert.equal(deps.sent.length,0);
+  }
+  for(const deps of [simulate(0,true),simulate(1)]) {
+    await assert.rejects(claudeLesson(input,deps));
+    assert.equal(deps.sent.length,0);
+  }
+  const deps=simulate();
+  await claudeLesson(input,deps);
+  assert.deepEqual(deps.checks,[input.system+"\nа) 43/7"]);
+  assert.equal(deps.sent.length,1);
+});

@@ -614,7 +614,7 @@ ${currentTask}
 1. Верный ответ → добавь ${doneMarkers} в конец ответа → коротко похвали (1 предложение). Следующее задание не давай сам — оно придёт отдельным сообщением.
 2. Ошибка на 1-2 попытке → мягко укажи где, дай подсказку, соответствующую теме, жди повтора. Не решай сам. Не предлагай угадывать.
    Ошибка на 3-й попытке подряд → разбери это задание сам пошагово, покажи решение целиком, добавь ${doneMarkers} в конец — считается пройденным, дальше не застревай
-3. ВАЖНО: текст задания выводи ДОСЛОВНО как написано выше — не перефразируй и не переводи математику: знаки $, команды \frac, \overline, \cdot и т.д. копируй без изменений
+3. ВАЖНО: текст задания выводи ДОСЛОВНО как написано выше — не перефразируй и не переводи математику: знаки $, команды \\frac, \\overline, \\cdot и т.д. копируй без изменений
 
 ${base}`;
   }
@@ -880,7 +880,7 @@ app.post("/api/chat", requireAuth("child"), async (req, res) => {
     res.json({ reply: text, testPassed, levelPassed, taskDone, masteredConcepts, notebookAccepted, tokenBalance: newBalance, imageDescription });
   } catch (err) {
     if (err instanceof ReportPrivacyError)
-      return res.status(err.status).json({ error: err.status === 422 ? "privacy_check_required" : "privacy_filter_unavailable" });
+      return res.status(err.status).json({ error: err.code || (err.status === 422 ? "privacy_check_required" : "privacy_filter_unavailable") });
     console.error("[LESSON] Request failed");
     if (err?.code === "AI_BUSY") return res.status(503).json({ error: "ai_busy" });
     res.status(500).json({ error: "API error" });

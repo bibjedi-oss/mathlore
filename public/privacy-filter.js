@@ -14,7 +14,10 @@ const privacyFilter = (() => {
     return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
   }
 
-  async function check(item, overrides = {}) {
+  // A preflight proof is good for one send. Keep signed history reusable,
+  // but do not treat a repeated answer as a previously approved submission.
+  let pending = null;
+  async function check(item, overrides = {}, mode = 'history') {
     if (item.image && (typeof item.image.data !== 'string' || item.image.data.length > 4 * Math.ceil(4 * 1024 * 1024 / 3))) {
       throw new Error('Фото слишком большое. Сними один лист ближе или выбери меньшее разрешение камеры.');
     }
@@ -23,7 +26,14 @@ const privacyFilter = (() => {
       : { text: item.text });
 
     const cacheKey = await digest(payload);
-    if (approved.has(cacheKey)) return approved.get(cacheKey);
+    const cached = approved.get(cacheKey);
+    if (mode === 'history' && cached) return cached;
+    if (mode !== 'history') {
+      const prepared = pending;
+      pending = null;
+      if (mode === 'send' && prepared && prepared === cached) return cached;
+      approved.delete(cacheKey);
+    }
 
     const ticketResponse = await fetch('/api/privacy-ticket', {
       method: 'POST',
@@ -67,7 +77,8 @@ const privacyFilter = (() => {
     if (!result.ok) throw new Error('Проверка временно недоступна. Попробуйте позже.');
 
     const { text, proof } = await result.json();
-    if (typeof text !== 'string' || typeof proof !== 'string') {
+    if (typeof text !== 'string' || !text.trim() || (!item.image && text !== item.text) ||
+        typeof proof !== 'string' || !proof) {
       throw new Error('Проверка не завершена.');
     }
 
@@ -81,6 +92,7 @@ const privacyFilter = (() => {
       if (approved.size >= 512) approved.delete(approved.keys().next().value);
       approved.set(textKey, message);
     }
+    if (mode === 'prepare') pending = message;
     return message;
   }
 
@@ -116,6 +128,8 @@ const privacyFilter = (() => {
       }
       const messages = [];
       for (const message of data.messages) {
+        const mode = (path === '/api/chat' || path === '/api/demo') &&
+          message === data.messages.at(-1) && message.role === 'user' ? 'send' : 'history';
         let checked;
         if (Array.isArray(message.content)) {
           const parts = [];
@@ -132,12 +146,12 @@ const privacyFilter = (() => {
               throw new Error('Не удалось проверить вложение из истории занятия.');
             }
           }
-          checked = await check({ text: parts.join('\n') });
+          checked = await check({ text: parts.join('\n') }, {}, mode);
         } else {
           if (typeof message.content !== 'string') {
             throw new Error('Не удалось проверить историю занятия.');
           }
-          checked = await check({ text: message.content });
+          checked = await check({ text: message.content }, {}, mode);
         }
         messages.push({
           role: message.role,
@@ -148,8 +162,26 @@ const privacyFilter = (() => {
       data.messages = messages;
     }
 
-    return fetch(path, { ...options, body: JSON.stringify(data) });
+    const response = await fetch(path, { ...options, body: JSON.stringify(data) });
+    if (path === '/api/chat' && [422, 503].includes(response.status)) {
+      const result = await response.clone().json().catch(() => null);
+      switch (result?.error) {
+        case 'privacy_blocked':
+          throw new Error('В тексте занятия могут быть личные данные. Убери имена, контакты и адреса.');
+        case 'privacy_review':
+          throw new Error('Не удалось проверить текст занятия на личные данные. Если в ответе только пример, покажи задание преподавателю.');
+        case 'privacy_filter_unavailable':
+          throw new Error('Сервис проверки временно недоступен. Попробуй позже.');
+        case 'lesson_too_long':
+          throw new Error('История занятия слишком длинная. Начни новое занятие.');
+        case 'privacy_check_required':
+          approved.clear();
+          pending = null;
+          throw new Error('Не удалось подтвердить проверку занятия. Отправь ответ ещё раз.');
+      }
+    }
+    return response;
   }
 
-  return { check, post, configure };
+  return { check: (item, overrides) => check(item, overrides, 'prepare'), post, configure };
 })();

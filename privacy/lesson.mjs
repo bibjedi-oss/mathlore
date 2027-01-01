@@ -16,8 +16,12 @@ export function polzaReady(env = process.env) {
 // Reuse the signed Yandex text check. No truncation, including tutor examples.
 // The existing middleware also requires a separate proof for every chat turn.
 async function screen(text, deps) {
-  if (!text.trim() || text.length > 96000 || /data:[^,]*;base64,|https?:\/\/(?!www\.w3\.org\/2000\/svg")|[\w.+-]+@[\w.-]+\.[a-zа-я]{2,}|(?:\+7|8)[ ()-]*(?:\d[ ()-]*){9}\d/iu.test(text))
-    throw new ReportPrivacyError(422, "privacy_check_required");
+  if (text.length > 96000)
+    throw new ReportPrivacyError(422, "Lesson too long", "lesson_too_long");
+  if (!text.trim() || /data:[^,]*;base64,|https?:\/\/(?!www\.w3\.org\/2000\/svg")/iu.test(text))
+    throw new ReportPrivacyError(422, "Unsupported input", "privacy_review");
+  if (/[\w.+-]+@[\w.-]+\.[a-zа-я]{2,}|(?:\+7|8)[ ()-]*(?:\d[ ()-]*){9}\d/iu.test(text))
+    throw new ReportPrivacyError(422, "Contact details", "privacy_blocked");
   for (let start = 0; start < text.length;) {
     let end = Math.min(start + 8000, text.length);
     if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end--;

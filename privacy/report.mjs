@@ -4,9 +4,10 @@ const MAX_REPORT_LENGTH = 8000; // Matches the deployed Yandex filter's input li
 const START_LESSON = "Начни историю прямо сейчас, с первого предложения. Без вступлений.";
 
 export class ReportPrivacyError extends Error {
-  constructor(status, message) {
+  constructor(status, message, code) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -84,7 +85,12 @@ export async function checkedReport(params, text, callModel, { env = process.env
       body: JSON.stringify({ payload, expires, ticket }),
       signal: AbortSignal.timeout(30_000)
     });
-    if (result.status === 422) throw new ReportPrivacyError(422, "Не удалось безопасно проверить историю занятия для отчёта.");
+    if (result.status === 422) {
+      let verdict;
+      try { verdict = (await result.json()).status; } catch { /* No explicit verdict. */ }
+      throw new ReportPrivacyError(422, "Не удалось безопасно проверить историю занятия для отчёта.",
+        verdict === "blocked" ? "privacy_blocked" : "privacy_review");
+    }
     if (!result.ok) throw new Error("Filter unavailable");
     approved = await result.json();
     if (approved.text !== text || typeof approved.proof !== "string" || !/^[\w-]{86}$/.test(approved.proof) ||
