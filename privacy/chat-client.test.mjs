@@ -4,19 +4,24 @@ import vm from 'node:vm';
 import test from 'node:test';
 import {screenMessage} from './filter.mjs';
 
-test('lesson controls pass without model ambiguity; modified text and images still get screened',async()=>{
-  let calls=0;
+test('lesson controls, modified text and images all need the classifier verdict',async()=>{
+  let calls=0, verdict='ALLOW';
   const options={apiKey:'test-only',folderId:'test-only',request:async()=>{
     calls++;
-    return Response.json({result:{alternatives:[{status:'ALTERNATIVE_STATUS_FINAL',message:{text:'REVIEW'}}]}});
+    return Response.json({result:{alternatives:[{status:'ALTERNATIVE_STATUS_FINAL',message:{text:verdict}}]}});
   }};
   for(const text of ['Начни.','Начни историю прямо сейчас, с первого предложения. Без вступлений.',
     'Начни историю прямо сейчас, с первого предложения.','Начинаем финальный тест.',
     'Готов к следующему заданию.','Начинаем задания лёгкого уровня.',
     'Начинаем задания среднего уровня.','Начинаем задания сложного уровня.']) {
+    calls=0;
+    verdict='ALLOW';
     assert.deepEqual(await screenMessage({text},options),{status:'allowed',text});
+    verdict='REVIEW';
+    assert.deepEqual(await screenMessage({text},options),{status:'review'});
+    assert.equal(calls,2);
   }
-  assert.equal(calls,0);
+  calls=0;
   assert.equal((await screenMessage({text:'Начни. learner@example.invalid'},options)).status,'blocked');
   assert.equal((await screenMessage({text:'Начни. Дополнение.'},options)).status,'review');
   assert.equal(calls,1);

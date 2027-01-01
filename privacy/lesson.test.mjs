@@ -57,6 +57,14 @@ test("an unverified copy, mutation, contacts or a client prompt cannot reach Pol
     assert.equal(deps.sent.length,0);
   }
 });
+test("lesson material may hold large numbers but not a phone",async()=>{
+  const maths=simulate();
+  await claudeLesson({...lesson,system:include=>include("Вычисли: 1 800 000 - 900 000")},maths);
+  assert.equal(maths.sent.length,1);
+  const phone=simulate();
+  await assert.rejects(claudeLesson({...lesson,system:include=>include("Звоните 8 900 000-00-00")},phone),{code:"privacy_blocked"});
+  assert.equal(phone.checks.length+phone.sent.length,0);
+});
 test("unapproved material, invalid signature, later chunk error and missing key stop delivery",async()=>{
   const input={...lesson,system:include=>include("я".repeat(8001))};
   for (const deps of [simulate(1),simulate(0,true),simulate(2),{...simulate(),env:{...env,POLZA_API_KEY:""}}]) {

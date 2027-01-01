@@ -3,6 +3,7 @@ import { audit } from "./audit.mjs";
 import { createHash } from "node:crypto";
 import { checkedReport, ReportPrivacyError } from "./report.mjs";
 import { makeQueue } from "./ai-queue.mjs";
+import { hasContactDetails } from "./filter.mjs";
 
 const enqueue = makeQueue();
 export const DEFAULT_CLAUDE = "anthropic/claude-sonnet-5";
@@ -23,7 +24,7 @@ function validate(text) {
     throw new ReportPrivacyError(422, "Lesson too long", "lesson_too_long");
   if (!text.trim() || /data:[^,]*;base64,|https?:\/\/(?!www\.w3\.org\/2000\/svg")/iu.test(text))
     throw new ReportPrivacyError(422, "Unsupported input", "privacy_review");
-  if (/[\w.+-]+@[\w.-]+\.[a-zа-я]{2,}|(?:\+7|8)[ ()-]*(?:\d[ ()-]*){9}\d/iu.test(text))
+  if (hasContactDetails(text))
     throw new ReportPrivacyError(422, "Contact details", "privacy_blocked");
 }
 
