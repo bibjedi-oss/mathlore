@@ -1,3 +1,4 @@
+import { audit } from './audit.mjs';
 import { openIncidentContext, verifyIncident } from './incidents.mjs';
 import { createTelegramRecipientResolver } from './telegram-recipient.mjs';
 
@@ -85,6 +86,10 @@ export function createIncidentService({ store, publicKey = process.env.FILTER_VE
     async receive(receipt) {
       const event = verifyIncident(receipt, publicKey, now());
       if (!event) return { code: 400, error: 'invalid_privacy_event' };
+      if (event.reason === 'filter_unavailable') {
+        audit(event.kind,event.reason,{id:event.id,status:503});
+        return {code:202,accepted:true};
+      }
       const context = openIncidentContext(event.context, event.id, contextSecret, now());
       const created = await store.record({
         id: event.id, occurred_at: new Date(event.occurredAt).toISOString(),
@@ -92,6 +97,7 @@ export function createIncidentService({ store, publicKey = process.env.FILTER_VE
         child_id: context?.childId || null, section: context?.section || 'unknown', topic_id: context?.topicId || null,
         notification_state: event.status === 'blocked' ? 'pending' : 'not_required'
       });
+      if (created) audit(event.kind,event.reason,{id:event.id,status:422});
       return { code: created ? 202 : 200, accepted: true };
     }
   };

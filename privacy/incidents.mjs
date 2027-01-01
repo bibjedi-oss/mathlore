@@ -1,7 +1,7 @@
 import { createHash, createPrivateKey, createPublicKey, createCipheriv, createDecipheriv, randomBytes, sign, verify } from 'node:crypto';
 
 const domain = 'mathlore/privacy-incident/v1\0';
-const reasons = new Set(['contact_details', 'personal_data', 'uncertain_content', 'unreadable_image']);
+const reasons = new Set(['filter_unavailable','contact_details', 'personal_data', 'uncertain_content', 'unreadable_image']);
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export const incidentId = ticket => createHash('sha256').update(domain + ticket).digest('hex');
 const contextKey = secret => createHash('sha256').update(domain + secret).digest();

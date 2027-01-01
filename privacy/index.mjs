@@ -62,5 +62,12 @@ export async function handler(event, context) {
       return reply(422, { status: result.status, incident });
     }
     return reply(200, {text: result.text, proof: signBytes(null, Buffer.from(result.text), createPrivateKey({key:Buffer.from(signingKey,'base64'),format:'der',type:'pkcs8'})).toString('base64url')});
-  } catch { return reply(503, {status:'unavailable'}); }
+  } catch {
+    try {
+      const incident = makeIncident(input, {status:'review',reason:'filter_unavailable'},
+        message.image ? 'image' : 'text', signingKey);
+      if (env.FORWARD_REG_INCIDENTS === 'true') await forwardIncident(incident);
+      return reply(503, {status:'unavailable',incident});
+    } catch { return reply(503, {status:'unavailable'}); }
+  }
 }

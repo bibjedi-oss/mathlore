@@ -1,3 +1,6 @@
+import { trackChat, audit } from './audit.mjs';
+const approvedChats = new WeakSet();
+export const isVerifiedChat = messages => approvedChats.has(messages);
 import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { incidentId, sealIncidentContext } from './incidents.mjs';
 
@@ -72,12 +75,17 @@ export function installPrivacyFilter(app, { identify = () => null } = {}) {
       topicId: typeof req.body.topicId === 'string' && /^[\w.-]{1,80}$/.test(req.body.topicId) ? req.body.topicId : null,
       expires: Date.now() + 600000
     }, process.env.JWT_SECRET);
+    audit('ticket','ticket_issued',{id:incidentId(ticket)});
     res.json({ endpoint, expires, ticket, context });
   });
 
   for (const path of ['/api/tts', '/api/chat', '/api/demo', '/api/sessions', '/api/child/oge-diagnostic']) {
     app.post(path, (req, res, next) => {
-      if (!ready) return res.status(503).json({ error: 'privacy_filter_unavailable' });
+      if (path === '/api/chat') trackChat(req,res);
+      if (!ready) {
+        if (req.privacyLog) req.privacyLog.outcome = 'privacy_filter_unavailable';
+        return res.status(503).json({ error: 'privacy_filter_unavailable' });
+      }
 
       const diagnostic = path === '/api/child/oge-diagnostic';
       const entries = diagnostic ? req.body?.pages : req.body?.messages;
@@ -111,7 +119,10 @@ export function installPrivacyFilter(app, { identify = () => null } = {}) {
         } catch {
           valid = false;
         }
-        if (!valid) return res.status(422).json({ error: 'privacy_check_required' });
+        if (!valid) {
+          if (req.privacyLog) req.privacyLog.outcome = 'invalid_proof';
+          return res.status(422).json({ error: 'privacy_check_required' });
+        }
       }
 
       if (diagnostic) {
@@ -123,7 +134,11 @@ export function installPrivacyFilter(app, { identify = () => null } = {}) {
           ...req.body,
           messages: entries.map(({ role, content }) => ({ role, content }))
         };
-        if (path === '/api/chat') req.body.hasVerifiedImage = hasVerifiedImage;
+        if (path === '/api/chat') {
+          req.body.hasVerifiedImage = hasVerifiedImage;
+          req.body.messages.forEach(Object.freeze);
+          approvedChats.add(Object.freeze(req.body.messages));
+        }
       }
       next();
     });

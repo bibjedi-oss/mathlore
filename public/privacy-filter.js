@@ -58,7 +58,7 @@ const privacyFilter = (() => {
       body: JSON.stringify({ payload, expires, ticket, context })
     });
 
-    if (result.status === 422) {
+    if (result.status === 422 || result.status === 503) {
       const blocked = await result.json().catch(() => ({}));
       if (blocked.incident) {
         // A signed receipt contains metadata only. It also recovers a failed server callback.
@@ -69,6 +69,7 @@ const privacyFilter = (() => {
           });
         } catch { /* Blocking the original material does not depend on notification delivery. */ }
       }
+      if (result.status === 503) throw new Error('Проверка временно недоступна. Попробуйте позже.');
       throw new Error(blocked.status === 'review'
         ? 'Не удалось уверенно проверить материал. Переформулируй сообщение или пришли более чёткое фото.'
         : 'В сообщении, возможно, присутствуют персональные данные. Пожалуйста, уберите их из сообщения');
